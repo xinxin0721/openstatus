@@ -104,6 +104,10 @@ export async function updatePageCustomDomain(args: {
  * Update the page's access-type + all the fields scoped to it
  * (password / authEmailDomains / allowedIpRanges / allowIndex).
  *
+ * When switching access types, stale data from the previous mode is
+ * cleared: only the field belonging to the new mode is kept. Protected
+ * pages (non-public) always force `allowIndex: false`.
+ *
  * The legacy boolean `passwordProtected` column isn't touched here —
  * it's schema-deprecated and the v1 REST read path derives it from
  * `accessType` via `normalizePasswordProtected` (see
@@ -118,10 +122,47 @@ export async function updatePagePasswordProtection(args: {
   requireScope(ctx, "write");
   const input = UpdatePagePasswordProtectionInput.parse(args.input);
 
+  // Resolve each field to exactly what the target access-type owns.
+  // Stale data from the previous mode is dropped so the DB never holds
+  // orphaned credentials after a mode switch.
+  let password: string | null;
+  let authEmailDomains: string[] | undefined;
+  let allowedIpRanges: string[] | undefined;
+
+  switch (input.accessType) {
+    case "public":
+      password = null;
+      authEmailDomains = undefined;
+      allowedIpRanges = undefined;
+      break;
+    case "password":
+      password = input.password ?? null;
+      authEmailDomains = undefined;
+      allowedIpRanges = undefined;
+      break;
+    case "email-domain":
+      password = null;
+      authEmailDomains = input.authEmailDomains?.map((d) =>
+        d.trim().toLowerCase(),
+      );
+      allowedIpRanges = undefined;
+      break;
+    case "ip-restriction":
+      password = null;
+      authEmailDomains = undefined;
+      allowedIpRanges = input.allowedIpRanges ?? undefined;
+      break;
+  }
+
+  // Protected pages can't be indexed — force allowIndex false regardless
+  // of the submitted value so the runtime behaviour stays consistent.
+  const allowIndex =
+    input.accessType !== "public" ? false : input.allowIndex ?? true;
+
   assertAccessTypeAllowed(ctx.workspace, {
     accessType: input.accessType,
-    allowedIpRanges: input.allowedIpRanges ?? null,
-    allowIndex: input.allowIndex,
+    allowedIpRanges: allowedIpRanges ?? null,
+    allowIndex,
   });
 
   await withTransaction(ctx, async (tx) => {
@@ -143,10 +184,10 @@ export async function updatePagePasswordProtection(args: {
         // treats `""` as falsy and maps it to `null`, while real
         // non-empty joins (e.g. `"a@b.com"` / `"10.0.0.0/24"`) pass
         // through unchanged.
-        authEmailDomains: input.authEmailDomains?.join(",") || null,
-        password: input.password,
-        allowedIpRanges: input.allowedIpRanges?.join(",") || null,
-        ...(input.allowIndex !== undefined && { allowIndex: input.allowIndex }),
+        authEmailDomains: authEmailDomains?.join(",") || null,
+        password,
+        allowedIpRanges: allowedIpRanges?.join(",") || null,
+        allowIndex,
         updatedAt: new Date(),
       })
       .where(eq(page.id, existing.id))

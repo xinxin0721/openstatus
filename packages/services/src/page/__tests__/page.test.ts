@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { db, eq } from "@openstatus/db";
-import { monitor, pageComponent } from "@openstatus/db/src/schema";
+import { monitor, page, pageComponent } from "@openstatus/db/src/schema";
 
 import {
   SEEDED_WORKSPACE_FREE_ID,
@@ -24,7 +24,11 @@ import {
 import { createPage, newPage } from "../create";
 import { deletePage } from "../delete";
 import { getPage, getPageBySlug, getSlugAvailable, listPages } from "../list";
-import { updatePageGeneral, updatePageLocales } from "../update";
+import {
+  updatePageGeneral,
+  updatePageLocales,
+  updatePagePasswordProtection,
+} from "../update";
 
 const TEST_PREFIX = "svc-page-test";
 
@@ -381,6 +385,157 @@ describe("deletePage", () => {
       await expect(
         deletePage({ ctx: { ...freeCtx, db: tx }, input: { id: p.id } }),
       ).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+});
+
+describe("updatePagePasswordProtection", () => {
+  test("public clears all auth fields", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const p = await newPage({
+        ctx,
+        input: { title: "Pub", slug: uniqueSlug("pub-clear") },
+      });
+
+      await updatePagePasswordProtection({
+        ctx,
+        input: {
+          id: p.id,
+          accessType: "password",
+          password: "secret",
+        },
+      });
+
+      await updatePagePasswordProtection({
+        ctx,
+        input: { id: p.id, accessType: "public" },
+      });
+
+      const row = await tx.select().from(page).where(eq(page.id, p.id)).get();
+      expect(row?.accessType).toBe("public");
+      expect(row?.password).toBeNull();
+      expect(row?.authEmailDomains).toBeNull();
+      expect(row?.allowedIpRanges).toBeNull();
+      expect(row?.allowIndex).toBe(true);
+    });
+  });
+
+  test("password keeps only password, clears other auth fields", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const p = await newPage({
+        ctx,
+        input: { title: "Pwd", slug: uniqueSlug("pwd-keep") },
+      });
+
+      await updatePagePasswordProtection({
+        ctx,
+        input: {
+          id: p.id,
+          accessType: "email-domain",
+          authEmailDomains: ["example.com"],
+        },
+      });
+
+      await updatePagePasswordProtection({
+        ctx,
+        input: {
+          id: p.id,
+          accessType: "password",
+          password: "secret",
+        },
+      });
+
+      const row = await tx.select().from(page).where(eq(page.id, p.id)).get();
+      expect(row?.accessType).toBe("password");
+      expect(row?.password).toBe("secret");
+      expect(row?.authEmailDomains).toBeNull();
+      expect(row?.allowedIpRanges).toBeNull();
+    });
+  });
+
+  test("email-domain keeps only domains, clears other auth fields", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const p = await newPage({
+        ctx,
+        input: { title: "Email", slug: uniqueSlug("email-keep") },
+      });
+
+      await updatePagePasswordProtection({
+        ctx,
+        input: {
+          id: p.id,
+          accessType: "password",
+          password: "secret",
+        },
+      });
+
+      await updatePagePasswordProtection({
+        ctx,
+        input: {
+          id: p.id,
+          accessType: "email-domain",
+          authEmailDomains: ["Example.COM"],
+        },
+      });
+
+      const row = await tx.select().from(page).where(eq(page.id, p.id)).get();
+      expect(row?.accessType).toBe("email-domain");
+      expect(row?.password).toBeNull();
+      expect(row?.authEmailDomains).toBe("example.com");
+      expect(row?.allowedIpRanges).toBeNull();
+    });
+  });
+
+  test("non-public forces allowIndex to false", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const p = await newPage({
+        ctx,
+        input: { title: "NoIdx", slug: uniqueSlug("no-idx") },
+      });
+
+      await updatePagePasswordProtection({
+        ctx,
+        input: {
+          id: p.id,
+          accessType: "password",
+          password: "secret",
+          allowIndex: true,
+        },
+      });
+
+      const row = await tx.select().from(page).where(eq(page.id, p.id)).get();
+      expect(row?.allowIndex).toBe(false);
+    });
+  });
+
+  test("rejects read-only actor", async () => {
+    await withTestTransaction(async (tx) => {
+      const p = await newPage({
+        ctx: { ...teamCtx, db: tx },
+        input: { title: "RO", slug: uniqueSlug("ro-access") },
+      });
+      const readOnlyCtx = {
+        ...makeApiKeyCtx(teamCtx.workspace, {
+          keyId: "k-ro",
+          userId: 1,
+          scopes: ["read"],
+        }),
+        db: tx,
+      };
+      await expect(
+        updatePagePasswordProtection({
+          ctx: readOnlyCtx,
+          input: {
+            id: p.id,
+            accessType: "password",
+            password: "x",
+          },
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
     });
   });
 });

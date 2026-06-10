@@ -32,7 +32,7 @@ import { Switch } from "@openstatus/ui/components/ui/switch";
 import { cn } from "@openstatus/ui/lib/utils";
 import { isTRPCClientError } from "@trpc/client";
 import { Key, Lock, LockOpen, ShieldAlert, ShieldUser } from "lucide-react";
-import { useTransition } from "react";
+import { useEffect, useTransition } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -106,6 +106,17 @@ export function FormPageAccess({
   });
   const watchAccessType = form.watch("accessType");
   const locked = lockedMap?.get(watchAccessType);
+
+  // Clear stale fields when switching access types so the submitted
+  // payload only carries data for the active mode.
+  useEffect(() => {
+    if (watchAccessType !== "password") form.setValue("password", undefined);
+    if (watchAccessType !== "email-domain")
+      form.setValue("authEmailDomains", undefined);
+    if (watchAccessType !== "ip-restriction")
+      form.setValue("allowedIpRanges", undefined);
+    if (watchAccessType !== "public") form.setValue("allowIndex", false);
+  }, [watchAccessType, form]);
 
   function submitAction(values: FormValues) {
     if (isPending) return;
@@ -298,7 +309,9 @@ export function FormPageAccess({
                     <Switch
                       checked={field.value}
                       onCheckedChange={field.onChange}
-                      disabled={field.disabled}
+                      disabled={
+                        watchAccessType !== "public" || allowIndexLocked
+                      }
                     />
                   </FormControl>
                 </FormItem>
