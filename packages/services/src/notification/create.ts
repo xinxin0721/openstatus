@@ -12,6 +12,7 @@ import { LimitExceededError } from "../errors";
 import type { Notification } from "../types";
 import {
   assertProviderAllowed,
+  stripNotificationSnapshot,
   validateMonitorIds,
   validateNotificationData,
 } from "./internal";
@@ -77,7 +78,7 @@ export async function createNotification(args: {
       action: "notification.create",
       entityType: "notification",
       entityId: row.id,
-      after: row,
+      after: stripNotificationSnapshot(row),
     });
 
     return selectNotificationSchema.parse(row);

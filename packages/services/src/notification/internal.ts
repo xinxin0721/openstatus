@@ -133,6 +133,13 @@ const providerDataSchemas = {
  * Runs the provider-specific Zod schema — this checks both key presence
  * and the value's shape/content in one pass.
  */
+/** Strip sensitive `data` from a notification row before audit snapshotting. */
+export function stripNotificationSnapshot<
+  T extends { data?: string | null },
+>(row: T): Omit<T, "data"> & { data: string } {
+  return { ...row, data: "[redacted]" };
+}
+
 export function validateNotificationData(
   provider: NotificationProvider,
   data: NotificationDataInput,

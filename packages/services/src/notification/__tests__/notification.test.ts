@@ -16,6 +16,7 @@ import {
   loadSeededWorkspace,
   makeApiKeyCtx,
   makeUserCtx,
+  readAuditLog,
   withTestTransaction,
 } from "../../../test/helpers";
 import type { ServiceContext } from "../../context";
@@ -311,6 +312,83 @@ describe("updateNotification", () => {
         entityId: row.id,
         db: tx,
       });
+    });
+  });
+
+  test("audit snapshots redact sensitive data field", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createNotification({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-redact`,
+          provider: "webhook",
+          data: {
+            webhook: {
+              endpoint: "https://example.com/hook",
+              headers: [{ key: "Authorization", value: "Bearer secret" }],
+            },
+          },
+          monitors: [],
+        },
+      });
+
+      await updateNotification({
+        ctx,
+        input: {
+          id: row.id,
+          name: `${TEST_PREFIX}-redact-renamed`,
+          data: {
+            webhook: {
+              endpoint: "https://example.com/hook-v2",
+              headers: [{ key: "X-Token", value: "new-secret" }],
+            },
+          },
+          monitors: [],
+        },
+      });
+
+      await deleteNotification({ ctx, input: { id: row.id } });
+
+      const rows = await readAuditLog({
+        workspaceId: ctx.workspace.id,
+        entityType: "notification",
+        entityId: row.id,
+        db: tx,
+      });
+      const createRow = rows.find((r) => r.action === "notification.create");
+      const updateRow = rows.find((r) => r.action === "notification.update");
+      const deleteRow = rows.find((r) => r.action === "notification.delete");
+
+      expect(createRow?.after).toMatchObject({
+        id: row.id,
+        name: `${TEST_PREFIX}-redact`,
+        provider: "webhook",
+        data: "[redacted]",
+      });
+
+      expect(updateRow?.before).toMatchObject({
+        id: row.id,
+        provider: "webhook",
+        data: "[redacted]",
+      });
+      expect(updateRow?.after).toMatchObject({
+        id: row.id,
+        name: `${TEST_PREFIX}-redact-renamed`,
+        data: "[redacted]",
+      });
+
+      expect(deleteRow?.before).toMatchObject({
+        id: row.id,
+        data: "[redacted]",
+      });
+
+      // No snapshot should leak the real endpoint, token, or header value.
+      for (const r of [createRow, updateRow, deleteRow]) {
+        const snap = JSON.stringify(r?.before ?? r?.after);
+        expect(snap).not.toContain("example.com");
+        expect(snap).not.toContain("secret");
+      }
     });
   });
 

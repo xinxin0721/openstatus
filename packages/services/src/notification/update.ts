@@ -12,6 +12,7 @@ import type { Notification } from "../types";
 import {
   assertProviderAllowed,
   getNotificationInWorkspace,
+  stripNotificationSnapshot,
   validateMonitorIds,
   validateNotificationData,
 } from "./internal";
@@ -72,8 +73,8 @@ export async function updateNotification(args: {
       action: "notification.update",
       entityType: "notification",
       entityId: existing.id,
-      before: existing,
-      after: updated,
+      before: stripNotificationSnapshot(existing),
+      after: stripNotificationSnapshot(updated),
     });
 
     return selectNotificationSchema.parse(updated);
