@@ -118,10 +118,13 @@ export async function updatePagePasswordProtection(args: {
   requireScope(ctx, "write");
   const input = UpdatePagePasswordProtectionInput.parse(args.input);
 
+  const effectiveAllowIndex =
+    input.accessType === "public" ? input.allowIndex : false;
+
   assertAccessTypeAllowed(ctx.workspace, {
     accessType: input.accessType,
     allowedIpRanges: input.allowedIpRanges ?? null,
-    allowIndex: input.allowIndex,
+    allowIndex: effectiveAllowIndex,
   });
 
   await withTransaction(ctx, async (tx) => {
@@ -135,18 +138,18 @@ export async function updatePagePasswordProtection(args: {
       .update(page)
       .set({
         accessType: input.accessType,
-        // `|| null` (not `??`) on both array columns so three inputs
-        // all clear the DB value: `undefined`, `null`, and `[]`. An
-        // empty array joins to `""`, which `??` wouldn't coerce — we'd
-        // persist the empty string instead of nulling the column,
-        // leaving a misleading "present but blank" state. `|| null`
-        // treats `""` as falsy and maps it to `null`, while real
-        // non-empty joins (e.g. `"a@b.com"` / `"10.0.0.0/24"`) pass
-        // through unchanged.
-        authEmailDomains: input.authEmailDomains?.join(",") || null,
-        password: input.password,
-        allowedIpRanges: input.allowedIpRanges?.join(",") || null,
-        ...(input.allowIndex !== undefined && { allowIndex: input.allowIndex }),
+        password: input.accessType === "password" ? input.password : null,
+        authEmailDomains:
+          input.accessType === "email-domain"
+            ? (input.authEmailDomains?.join(",") || null)
+            : null,
+        allowedIpRanges:
+          input.accessType === "ip-restriction"
+            ? (input.allowedIpRanges?.join(",") || null)
+            : null,
+        ...(effectiveAllowIndex !== undefined && {
+          allowIndex: effectiveAllowIndex,
+        }),
         updatedAt: new Date(),
       })
       .where(eq(page.id, existing.id))

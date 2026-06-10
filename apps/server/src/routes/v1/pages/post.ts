@@ -132,7 +132,17 @@ export function registerPostPage(api: typeof pagesApi) {
       });
     }
 
-    const { monitors, ...rest } = input;
+    const {
+      monitors,
+      password: inputPassword,
+      authEmailDomains: inputDomains,
+      accessType: inputAccessType,
+      passwordProtected: inputPasswordProtected,
+      ...restFields
+    } = input;
+
+    const effectiveAccessType =
+      inputAccessType ?? (inputPasswordProtected ? "password" : "public");
 
     if (monitors?.length) {
       const monitorIds = isNumberArray(monitors)
@@ -162,12 +172,18 @@ export function registerPostPage(api: typeof pagesApi) {
     const _page = await db
       .insert(page)
       .values({
-        ...rest,
+        ...restFields,
         workspaceId: workspaceId,
-        customDomain: rest.customDomain ?? "", // TODO  : make database migration to allow null
-        accessType:
-          rest.accessType ?? (rest.passwordProtected ? "password" : "public"),
-        authEmailDomains: rest.authEmailDomains?.join(","),
+        customDomain: restFields.customDomain ?? "",
+        accessType: effectiveAccessType,
+        password:
+          effectiveAccessType === "password" ? (inputPassword ?? null) : null,
+        authEmailDomains:
+          effectiveAccessType === "email-domain"
+            ? (inputDomains
+                ?.map((d) => d.trim().toLowerCase())
+                .join(",") || null)
+            : null,
       })
       .returning()
       .get();

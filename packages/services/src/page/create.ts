@@ -44,18 +44,28 @@ export async function createPage(args: {
     } = input;
     const monitorIds = monitors?.map((m) => m.monitorId) ?? [];
 
+    const effectiveAccessType = input.accessType ?? "public";
+
     const row = await tx
       .insert(page)
       .values({
         workspaceId: ctx.workspace.id,
-        // `page.configuration` is a drizzle `text("…", { mode: "json" })`
-        // column — drizzle serialises objects automatically. Calling
-        // `JSON.stringify` first would double-encode and persist a raw
-        // JSON string, breaking downstream reads that expect an object.
         configuration,
         ...pageProps,
-        authEmailDomains: pageProps.authEmailDomains?.join(","),
-        allowedIpRanges: pageProps.allowedIpRanges?.join(","),
+        password:
+          effectiveAccessType === "password"
+            ? (pageProps.password ?? null)
+            : null,
+        authEmailDomains:
+          effectiveAccessType === "email-domain"
+            ? (pageProps.authEmailDomains
+                ?.map((d) => d.trim().toLowerCase())
+                .join(",") || null)
+            : null,
+        allowedIpRanges:
+          effectiveAccessType === "ip-restriction"
+            ? (pageProps.allowedIpRanges?.join(",") || null)
+            : null,
       })
       .returning()
       .get();

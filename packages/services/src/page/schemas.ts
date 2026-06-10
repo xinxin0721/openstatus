@@ -103,7 +103,9 @@ export type UpdatePageCustomDomainInput = z.infer<
 export const UpdatePagePasswordProtectionInput = z.object({
   id: z.number().int(),
   accessType: z.enum(pageAccessTypes),
-  authEmailDomains: z.array(z.string()).nullish(),
+  authEmailDomains: z
+    .array(z.string().transform((s) => s.trim().toLowerCase()))
+    .nullish(),
   password: z.string().nullish(),
   // Mirror the CIDR validation applied on insert (`insertPageSchema`): bare
   // IPs get `/32` appended, everything must be a valid IPv4 CIDR. Without

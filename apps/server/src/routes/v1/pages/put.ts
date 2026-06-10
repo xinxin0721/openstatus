@@ -134,7 +134,42 @@ export function registerPutPage(api: typeof pagesApi) {
       }
     }
 
-    const { monitors, ...rest } = input;
+    const {
+      monitors,
+      password: inputPassword,
+      authEmailDomains: inputDomains,
+      accessType: inputAccessType,
+      passwordProtected: inputPasswordProtected,
+      ...restFields
+    } = input;
+
+    const effectiveAccessType =
+      inputAccessType ?? (inputPasswordProtected ? "password" : undefined);
+
+    const accessControlFields = effectiveAccessType
+      ? {
+          accessType: effectiveAccessType,
+          password:
+            effectiveAccessType === "password"
+              ? (inputPassword ?? null)
+              : null,
+          authEmailDomains:
+            effectiveAccessType === "email-domain"
+              ? (inputDomains
+                  ?.map((d) => d.trim().toLowerCase())
+                  .join(",") || null)
+              : null,
+          allowedIpRanges: null,
+        }
+      : {
+          ...(inputPassword !== undefined && { password: inputPassword }),
+          ...(inputDomains !== undefined && {
+            authEmailDomains:
+              inputDomains
+                ?.map((d) => d.trim().toLowerCase())
+                .join(",") || null,
+          }),
+        };
 
     const monitorIds = monitors
       ? isNumberArray(monitors)
@@ -166,11 +201,9 @@ export function registerPutPage(api: typeof pagesApi) {
     const newPage = await db
       .update(page)
       .set({
-        ...rest,
+        ...restFields,
+        ...accessControlFields,
         customDomain: input.customDomain ?? "",
-        accessType:
-          rest.accessType ?? (rest.passwordProtected ? "password" : "public"),
-        authEmailDomains: rest.authEmailDomains?.join(","),
         updatedAt: new Date(),
       })
       .where(eq(page.id, _page.id))

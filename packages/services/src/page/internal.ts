@@ -157,7 +157,11 @@ export function assertAccessTypeAllowed(
       "At least one IP range is required for IP restriction.",
     );
   }
-  if (args.allowIndex === false && limits["no-index"] === false) {
+  if (
+    args.allowIndex === false &&
+    args.accessType === "public" &&
+    limits["no-index"] === false
+  ) {
     throw new LimitExceededError("no-index", 0);
   }
 }

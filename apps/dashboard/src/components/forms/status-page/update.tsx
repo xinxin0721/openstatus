@@ -195,8 +195,12 @@ export function FormStatusPageUpdate() {
           await updatePasswordProtectionMutation.mutateAsync({
             id: Number.parseInt(id),
             accessType: values.accessType,
-            password: values.password,
-            authEmailDomains: values.authEmailDomains,
+            password:
+              values.accessType === "password" ? values.password : null,
+            authEmailDomains:
+              values.accessType === "email-domain"
+                ? values.authEmailDomains
+                : null,
             allowedIpRanges:
               values.accessType === "ip-restriction"
                 ? values.allowedIpRanges ?? null

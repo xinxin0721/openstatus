@@ -151,7 +151,12 @@ export function FormPageAccess({
                   <FormLabel>Protection Type</FormLabel>
                   <FormControl>
                     <RadioGroup
-                      onValueChange={field.onChange}
+                      onValueChange={(value) => {
+                        field.onChange(value);
+                        if (value !== "public") {
+                          form.setValue("allowIndex", false);
+                        }
+                      }}
                       defaultValue={field.value}
                       className="grid grid-cols-2 gap-4 sm:grid-cols-4"
                     >
@@ -283,7 +288,7 @@ export function FormPageAccess({
             <FormField
               control={form.control}
               name="allowIndex"
-              disabled={allowIndexLocked}
+              disabled={allowIndexLocked || watchAccessType !== "public"}
               render={({ field }) => (
                 <FormItem className="flex items-center justify-between">
                   <div className="space-y-0.5">
