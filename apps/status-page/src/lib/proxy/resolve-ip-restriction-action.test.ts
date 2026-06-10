@@ -32,6 +32,7 @@ describe("resolveIpRestrictionAction", () => {
         pathname: "/acme/en",
         clientIp: "1.1.1.1",
         origin: "http://localhost:3000",
+        redirectParam: null,
       }),
     ).toBeNull();
   });
@@ -43,9 +44,11 @@ describe("resolveIpRestrictionAction", () => {
       pathname: "/acme/en",
       clientIp: "1.2.3.4",
       origin: "http://localhost:3000",
+      redirectParam: null,
     });
     expect(action?.reason).toBe("ip-restriction-gate-in");
     expect(action?.url?.pathname).toBe("/acme/restricted");
+    expect(action?.url?.searchParams.get("redirect")).toBe("/acme/en");
   });
 
   test("gate-in hostname: disallowed IP → redirect to /restricted (no prefix)", () => {
@@ -55,8 +58,10 @@ describe("resolveIpRestrictionAction", () => {
       pathname: "/en",
       clientIp: "1.2.3.4",
       origin: "http://acme.localhost:3000",
+      redirectParam: null,
     });
     expect(action?.url?.pathname).toBe("/restricted");
+    expect(action?.url?.searchParams.get("redirect")).toBe("/en");
   });
 
   test("gate-in: missing clientIp treated as disallowed", () => {
@@ -66,6 +71,7 @@ describe("resolveIpRestrictionAction", () => {
       pathname: "/acme/en",
       clientIp: null,
       origin: "http://localhost:3000",
+      redirectParam: null,
     });
     expect(action?.reason).toBe("ip-restriction-gate-in");
   });
@@ -77,6 +83,7 @@ describe("resolveIpRestrictionAction", () => {
       pathname: "/acme/restricted",
       clientIp: "10.0.0.5",
       origin: "http://localhost:3000",
+      redirectParam: null,
     });
     expect(action?.reason).toBe("ip-restriction-gate-out");
     expect(action?.url?.pathname).toBe("/acme");
@@ -89,6 +96,7 @@ describe("resolveIpRestrictionAction", () => {
       pathname: "/restricted",
       clientIp: "10.0.0.5",
       origin: "http://acme.localhost:3000",
+      redirectParam: null,
     });
     expect(action?.url?.pathname).toBe("/");
   });
@@ -101,6 +109,7 @@ describe("resolveIpRestrictionAction", () => {
         pathname: "/acme/en",
         clientIp: "10.0.0.5",
         origin: "http://localhost:3000",
+        redirectParam: null,
       }),
     ).toBeNull();
   });
@@ -113,7 +122,47 @@ describe("resolveIpRestrictionAction", () => {
         pathname: "/acme/restricted",
         clientIp: "1.2.3.4",
         origin: "http://localhost:3000",
+        redirectParam: null,
       }),
     ).toBeNull();
+  });
+
+  test("gate-in pathname: redirect param captures deep path", () => {
+    const action = resolveIpRestrictionAction({
+      route: pathnameRoute,
+      page,
+      pathname: "/acme/en/monitors/123",
+      clientIp: "1.2.3.4",
+      origin: "http://localhost:3000",
+      redirectParam: null,
+    });
+    expect(action?.url?.pathname).toBe("/acme/restricted");
+    expect(action?.url?.searchParams.get("redirect")).toBe(
+      "/acme/en/monitors/123",
+    );
+  });
+
+  test("gate-out pathname with redirectParam: honours the redirect target", () => {
+    const action = resolveIpRestrictionAction({
+      route: pathnameRoute,
+      page,
+      pathname: "/acme/restricted",
+      clientIp: "10.0.0.5",
+      origin: "http://localhost:3000",
+      redirectParam: "/acme/en/events",
+    });
+    expect(action?.url?.pathname).toBe("/acme/en/events");
+  });
+
+  test("gate-out hostname with redirectParam: honours the redirect target", () => {
+    const action = resolveIpRestrictionAction({
+      route: hostnameRoute,
+      page,
+      pathname: "/restricted",
+      clientIp: "10.0.0.5",
+      origin: "http://acme.localhost:3000",
+      redirectParam: "/en/events",
+    });
+    expect(action?.url?.pathname).toBe("/en/events");
   });
 });

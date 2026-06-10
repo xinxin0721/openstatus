@@ -48,6 +48,7 @@ describe("resolveEmailDomainAction", () => {
     });
     expect(action?.reason).toBe("email-domain-gate-in");
     expect(action?.url?.pathname).toBe("/acme/login");
+    expect(action?.url?.searchParams.get("redirect")).toBe("/acme/en");
   });
 
   test("gate-in pathname: email domain mismatch → redirect", () => {
@@ -72,6 +73,22 @@ describe("resolveEmailDomainAction", () => {
       origin: "http://acme.localhost:3000",
     });
     expect(action?.url?.pathname).toBe("/login");
+    expect(action?.url?.searchParams.get("redirect")).toBe("/en");
+  });
+
+  test("gate-in pathname: redirect param captures deep path", () => {
+    const action = resolveEmailDomainAction({
+      route: pathnameRoute,
+      page,
+      pathname: "/acme/en/monitors/123",
+      authEmail: null,
+      redirectParam: null,
+      origin: "http://localhost:3000",
+    });
+    expect(action?.url?.pathname).toBe("/acme/login");
+    expect(action?.url?.searchParams.get("redirect")).toBe(
+      "/acme/en/monitors/123",
+    );
   });
 
   test("gate-out pathname: authorised email on /login → /acme", () => {

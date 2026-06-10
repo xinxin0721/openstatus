@@ -5,7 +5,7 @@ import type { Action, ComposeInput } from "./types";
 
 type Input = Pick<
   ComposeInput,
-  "route" | "pathname" | "clientIp" | "origin"
+  "route" | "pathname" | "clientIp" | "origin" | "redirectParam"
 > & {
   page: Pick<Page, "accessType" | "allowedIpRanges">;
 };
@@ -23,6 +23,7 @@ export function resolveIpRestrictionAction({
   pathname,
   clientIp,
   origin,
+  redirectParam,
 }: Input): Action | null {
   if (page.accessType !== "ip-restriction") return null;
 
@@ -33,16 +34,20 @@ export function resolveIpRestrictionAction({
   if (!isOnRestricted && !allowed) {
     return {
       type: "redirect",
-      url: new URL(`${origin}${buildExternalPath(route, "/restricted")}`),
+      url: new URL(
+        `${origin}${buildExternalPath(route, "/restricted")}?redirect=${encodeURIComponent(pathname)}`,
+      ),
       reason: "ip-restriction-gate-in",
     };
   }
 
-  // Gate-out: allowed and on /restricted → send to page root
+  // Gate-out: allowed and on /restricted → send to the originally-requested
+  // path (if provided) or page root.
   if (isOnRestricted && allowed) {
+    const target = redirectParam ?? buildExternalPath(route, "");
     return {
       type: "redirect",
-      url: new URL(`${origin}${buildExternalPath(route, "")}`),
+      url: new URL(`${origin}${target}`),
       reason: "ip-restriction-gate-out",
     };
   }

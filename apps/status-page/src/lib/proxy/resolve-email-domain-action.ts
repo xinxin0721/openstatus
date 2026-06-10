@@ -37,7 +37,9 @@ export function resolveEmailDomainAction({
   if (!isOnLogin && !isAuthorised) {
     return {
       type: "redirect",
-      url: new URL(`${origin}${buildExternalPath(route, "/login")}`),
+      url: new URL(
+        `${origin}${buildExternalPath(route, "/login")}?redirect=${encodeURIComponent(pathname)}`,
+      ),
       reason: "email-domain-gate-in",
     };
   }

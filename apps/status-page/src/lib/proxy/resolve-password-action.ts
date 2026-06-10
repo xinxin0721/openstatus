@@ -52,9 +52,9 @@ export function resolvePasswordAction({
   // Gate-in: wrong password and not already on /login → send to login
   if (password !== page.password && !isOnLogin) {
     if (needsCustomDomainRedirect) {
-      const leading = `/${page.customDomain}`;
+      const leading = `/${route.prefix}`;
       const redirect = pathname.startsWith(leading)
-        ? pathname.slice(leading.length)
+        ? pathname.slice(leading.length) || "/"
         : pathname;
       return {
         type: "redirect",

@@ -18,6 +18,14 @@ const hostnameRoute: ResolvedRoute = {
   rewritePath: "/acme/en",
 };
 
+const customDomainHostnameRoute: ResolvedRoute = {
+  type: "hostname",
+  prefix: "status.acme.com",
+  locale: "en",
+  localeExplicit: true,
+  rewritePath: "/status.acme.com/en",
+};
+
 const passwordPage = {
   slug: "acme",
   customDomain: "",
@@ -84,7 +92,7 @@ describe("resolvePasswordAction", () => {
 
   test("gate-in custom-domain: redirects to https://{customDomain}/login", () => {
     const action = resolvePasswordAction({
-      route: hostnameRoute,
+      route: customDomainHostnameRoute,
       page: customDomainPage,
       pathname: "/status.acme.com/en",
       host: "status.acme.com",
@@ -100,9 +108,9 @@ describe("resolvePasswordAction", () => {
     );
   });
 
-  test("gate-in custom-domain: only leading customDomain segment is stripped", () => {
+  test("gate-in custom-domain: only leading prefix segment is stripped", () => {
     const action = resolvePasswordAction({
-      route: hostnameRoute,
+      route: customDomainHostnameRoute,
       page: customDomainPage,
       pathname: "/status.acme.com/en/status.acme.com/nested",
       host: "status.acme.com",
@@ -182,7 +190,7 @@ describe("resolvePasswordAction", () => {
 
   test("gate-out custom-domain: redirects to https://{customDomain}/", () => {
     const action = resolvePasswordAction({
-      route: hostnameRoute,
+      route: customDomainHostnameRoute,
       page: customDomainPage,
       pathname: "/status.acme.com/login",
       host: "status.acme.com",
@@ -198,7 +206,7 @@ describe("resolvePasswordAction", () => {
 
   test("gate-out custom-domain: honours redirectParam", () => {
     const action = resolvePasswordAction({
-      route: hostnameRoute,
+      route: customDomainHostnameRoute,
       page: customDomainPage,
       pathname: "/status.acme.com/login",
       host: "status.acme.com",
@@ -299,5 +307,23 @@ describe("resolvePasswordAction", () => {
       origin: "http://localhost:3000",
     });
     expect(action).toBeNull();
+  });
+
+  test("gate-in custom-domain via pathname route: strips slug prefix from redirect", () => {
+    const action = resolvePasswordAction({
+      route: pathnameRoute,
+      page: customDomainPage,
+      pathname: "/acme/en/monitors/123",
+      host: "openstatus.dev",
+      isSelfHosted: false,
+      cookiePassword: undefined,
+      queryPassword: null,
+      redirectParam: null,
+      origin: "http://localhost:3000",
+    });
+    expect(action?.reason).toBe("password-gate-in-custom-domain");
+    expect(action?.url?.toString()).toBe(
+      "https://status.acme.com/login?redirect=%2Fen%2Fmonitors%2F123",
+    );
   });
 });

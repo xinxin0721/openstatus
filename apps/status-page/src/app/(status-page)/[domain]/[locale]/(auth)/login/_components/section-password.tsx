@@ -8,6 +8,7 @@ import {
 } from "@/components/content/section";
 import { FormPassword } from "@/components/forms/form-password";
 import { createProtectedCookieKey } from "@/lib/protected";
+import { sanitizeRedirectParam } from "@/lib/proxy/sanitize-redirect-param";
 import { useTRPC } from "@/lib/trpc/client";
 import { Button } from "@openstatus/ui/components/ui/button";
 import { useCookieState } from "@openstatus/ui/hooks/use-cookie-state";
@@ -44,13 +45,10 @@ export function SectionPassword() {
             });
             if (result) {
               setPassword(values.password);
-              const redirect = searchParams.get("redirect");
-              // Only allow safe relative paths to prevent XSS via javascript: URLs
-              if (redirect?.startsWith("/") && !redirect.startsWith("//")) {
-                router.push(redirect);
-              } else {
-                router.push("/");
-              }
+              const safeRedirect = sanitizeRedirectParam(
+                searchParams.get("redirect"),
+              );
+              router.push(safeRedirect ?? "/");
             }
           }}
         />
