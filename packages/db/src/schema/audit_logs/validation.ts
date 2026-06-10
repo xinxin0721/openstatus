@@ -47,7 +47,7 @@ const intId = z.number().int();
 
 const monitorActions = [
   action("monitor.create", "monitor", intId, { optionalMetadata: true }),
-  action("monitor.update", "monitor", intId),
+  action("monitor.update", "monitor", intId, { optionalMetadata: true }),
   action("monitor.delete", "monitor", intId),
 ] as const;
 

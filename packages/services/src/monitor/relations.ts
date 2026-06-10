@@ -7,6 +7,7 @@ import {
 } from "@openstatus/db/src/schema";
 
 import { emitAudit } from "../audit";
+import { requireScope } from "../auth";
 import { type ServiceContext, withTransaction } from "../context";
 import { LimitExceededError } from "../errors";
 import {
@@ -31,6 +32,7 @@ export async function updateMonitorSchedulingRegions(args: {
   input: UpdateMonitorSchedulingRegionsInput;
 }): Promise<void> {
   const { ctx } = args;
+  requireScope(ctx, "write");
   const input = UpdateMonitorSchedulingRegionsInput.parse(args.input);
   const limits = ctx.workspace.limits;
 
@@ -73,6 +75,19 @@ export async function updateMonitorSchedulingRegions(args: {
       .returning()
       .get();
 
+    // Capture the pre-mutation private-location set *before* the delete —
+    // membership lives on the join table so the "before" snapshot must
+    // be read while the old rows still exist.
+    const existingPrivateLocationIds = (
+      await tx
+        .select({
+          privateLocationId: privateLocationToMonitors.privateLocationId,
+        })
+        .from(privateLocationToMonitors)
+        .where(eq(privateLocationToMonitors.monitorId, existing.id))
+        .all()
+    ).map((r) => r.privateLocationId).filter((id): id is number => id !== null);
+
     await tx
       .delete(privateLocationToMonitors)
       .where(eq(privateLocationToMonitors.monitorId, existing.id));
@@ -86,14 +101,28 @@ export async function updateMonitorSchedulingRegions(args: {
     }
 
     // `before`/`after` carry the `regions` + `periodicity` diff.
-    // Private-location membership lives in a join table and isn't
-    // reflected in the snapshot — documented gap, not a bug.
+    // Private-location membership lives in a join table — surface it
+    // via metadata so the audit row is not dropped by the empty-diff
+    // guard when only the location set changed.
+    const beforePLIds = [...existingPrivateLocationIds].sort((a, b) => a - b);
+    const afterPLIds = [...validatedLocations].sort((a, b) => a - b);
+    const plChanged =
+      beforePLIds.length !== afterPLIds.length ||
+      beforePLIds.some((id, i) => id !== afterPLIds[i]);
+
     await emitAudit(tx, ctx, {
       action: "monitor.update",
       entityType: "monitor",
       entityId: existing.id,
       before: existing,
       after: updated,
+      ...(plChanged
+        ? {
+            metadata: {
+              privateLocationIds: { before: beforePLIds, after: afterPLIds },
+            },
+          }
+        : {}),
     });
   });
 }
@@ -104,6 +133,7 @@ export async function updateMonitorTags(args: {
   input: UpdateMonitorTagsInput;
 }): Promise<void> {
   const { ctx } = args;
+  requireScope(ctx, "write");
   const input = UpdateMonitorTagsInput.parse(args.input);
 
   await withTransaction(ctx, async (tx) => {
@@ -157,6 +187,7 @@ export async function updateMonitorNotifiers(args: {
   input: UpdateMonitorNotifiersInput;
 }): Promise<void> {
   const { ctx } = args;
+  requireScope(ctx, "write");
   const input = UpdateMonitorNotifiersInput.parse(args.input);
 
   await withTransaction(ctx, async (tx) => {
