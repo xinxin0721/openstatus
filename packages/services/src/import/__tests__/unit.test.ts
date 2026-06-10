@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { db, eq } from "@openstatus/db";
-import { monitor, pageComponent } from "@openstatus/db/src/schema";
+import { monitor, page, pageComponent } from "@openstatus/db/src/schema";
 import { allPlans } from "@openstatus/db/src/schema/plan/config";
 import type { Limits } from "@openstatus/db/src/schema/plan/schema";
 import type { ImportSummary } from "@openstatus/importers";
@@ -122,7 +122,7 @@ describe("addLimitWarnings", () => {
         // fragments instead of the exact string so future phrasing tweaks
         // don't churn the assertion.
         expect(summary.errors[0]).toContain("3 new component");
-        expect(summary.errors[0]).toContain("4 in the import");
+        expect(summary.errors[0]).toContain("4 new component");
       });
     });
 
@@ -155,6 +155,120 @@ describe("addLimitWarnings", () => {
         });
 
         expect(summary.errors).toEqual([]);
+      });
+    });
+
+    test("no warning when duplicates bring new count under limit", async () => {
+      await withTestTransaction(async (tx) => {
+        const pageRow = await tx
+          .insert(page)
+          .values({
+            workspaceId: TEST_WORKSPACE_ID,
+            title: "dedup-page",
+            description: "",
+            slug: "dedup-page",
+            customDomain: "",
+          })
+          .returning()
+          .get();
+
+        await tx.insert(pageComponent).values([
+          {
+            workspaceId: TEST_WORKSPACE_ID,
+            pageId: pageRow.id,
+            name: "A",
+            type: "static" as const,
+          },
+          {
+            workspaceId: TEST_WORKSPACE_ID,
+            pageId: pageRow.id,
+            name: "B",
+            type: "static" as const,
+          },
+        ]);
+
+        const summary = makeSummary({
+          phases: [
+            {
+              phase: "components",
+              status: "completed",
+              resources: [
+                { sourceId: "1", name: "A", status: "created" },
+                { sourceId: "2", name: "B", status: "created" },
+                { sourceId: "3", name: "C", status: "created" },
+                { sourceId: "4", name: "D", status: "created" },
+              ],
+            },
+          ],
+        });
+
+        // limit=5, existing=2, remaining=3, duplicates=2, newCount=2 → no warning
+        await addLimitWarnings(summary, {
+          limits: makeLimits({ "page-components": 5 }),
+          workspaceId: TEST_WORKSPACE_ID,
+          pageId: pageRow.id,
+          db: tx,
+        });
+
+        expect(summary.errors).toEqual([]);
+      });
+    });
+
+    test("warns correctly after deducting duplicates", async () => {
+      await withTestTransaction(async (tx) => {
+        const pageRow = await tx
+          .insert(page)
+          .values({
+            workspaceId: TEST_WORKSPACE_ID,
+            title: "dedup-page-2",
+            description: "",
+            slug: "dedup-page-2",
+            customDomain: "",
+          })
+          .returning()
+          .get();
+
+        await tx.insert(pageComponent).values([
+          {
+            workspaceId: TEST_WORKSPACE_ID,
+            pageId: pageRow.id,
+            name: "A",
+            type: "static" as const,
+          },
+          {
+            workspaceId: TEST_WORKSPACE_ID,
+            pageId: pageRow.id,
+            name: "B",
+            type: "static" as const,
+          },
+        ]);
+
+        const summary = makeSummary({
+          phases: [
+            {
+              phase: "components",
+              status: "completed",
+              resources: [
+                { sourceId: "1", name: "A", status: "created" },
+                { sourceId: "2", name: "B", status: "created" },
+                { sourceId: "3", name: "C", status: "created" },
+                { sourceId: "4", name: "D", status: "created" },
+              ],
+            },
+          ],
+        });
+
+        // limit=3, existing=2, remaining=1, duplicates=2, newCount=2 → warns
+        await addLimitWarnings(summary, {
+          limits: makeLimits({ "page-components": 3 }),
+          workspaceId: TEST_WORKSPACE_ID,
+          pageId: pageRow.id,
+          db: tx,
+        });
+
+        expect(summary.errors.length).toBe(1);
+        expect(summary.errors[0]).toContain("1 new component");
+        expect(summary.errors[0]).toContain("2 new component");
       });
     });
   });
@@ -330,6 +444,119 @@ describe("addLimitWarnings", () => {
         });
 
         expect(summary.errors).toEqual([]);
+      });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Monitor limits (dedupe)
+  // -------------------------------------------------------------------------
+  describe("monitor limits", () => {
+    test("no warning when duplicates bring new count under limit", async () => {
+      await withTestTransaction(async (tx) => {
+        await tx.insert(monitor).values({
+          workspaceId: TEST_WORKSPACE_ID,
+          jobType: "http",
+          periodicity: "10m",
+          url: "https://a.com",
+          name: "A",
+          status: "active",
+          active: true,
+          regions: "ams",
+        });
+
+        const summary = makeSummary({
+          phases: [
+            {
+              phase: "monitors",
+              status: "completed",
+              resources: [
+                {
+                  sourceId: "m1",
+                  name: "A",
+                  status: "created",
+                  data: { url: "https://a.com" },
+                },
+                {
+                  sourceId: "m2",
+                  name: "B",
+                  status: "created",
+                  data: { url: "https://b.com" },
+                },
+                {
+                  sourceId: "m3",
+                  name: "C",
+                  status: "created",
+                  data: { url: "https://c.com" },
+                },
+              ],
+            },
+          ],
+        });
+
+        // limit=3, existing=1, remaining=2, duplicates=1, newCount=2 → no warning
+        await addLimitWarnings(summary, {
+          limits: makeLimits({ monitors: 3 }),
+          workspaceId: TEST_WORKSPACE_ID,
+          db: tx,
+        });
+
+        expect(summary.errors).toEqual([]);
+      });
+    });
+
+    test("warns correctly after deducting duplicates", async () => {
+      await withTestTransaction(async (tx) => {
+        await tx.insert(monitor).values({
+          workspaceId: TEST_WORKSPACE_ID,
+          jobType: "http",
+          periodicity: "10m",
+          url: "https://a.com",
+          name: "A",
+          status: "active",
+          active: true,
+          regions: "ams",
+        });
+
+        const summary = makeSummary({
+          phases: [
+            {
+              phase: "monitors",
+              status: "completed",
+              resources: [
+                {
+                  sourceId: "m1",
+                  name: "A",
+                  status: "created",
+                  data: { url: "https://a.com" },
+                },
+                {
+                  sourceId: "m2",
+                  name: "B",
+                  status: "created",
+                  data: { url: "https://b.com" },
+                },
+                {
+                  sourceId: "m3",
+                  name: "C",
+                  status: "created",
+                  data: { url: "https://c.com" },
+                },
+              ],
+            },
+          ],
+        });
+
+        // limit=2, existing=1, remaining=1, duplicates=1, newCount=2 → warns
+        await addLimitWarnings(summary, {
+          limits: makeLimits({ monitors: 2 }),
+          workspaceId: TEST_WORKSPACE_ID,
+          db: tx,
+        });
+
+        expect(summary.errors.length).toBe(1);
+        expect(summary.errors[0]).toContain("1 new monitor");
+        expect(summary.errors[0]).toContain("2 new monitor");
       });
     });
   });

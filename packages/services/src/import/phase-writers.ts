@@ -239,6 +239,14 @@ export async function writeComponentsPhase(
   const { ctx, tx } = pc;
   const workspaceId = ctx.workspace.id;
 
+  const [compCount] = await tx
+    .select({ count: count() })
+    .from(pageComponent)
+    .where(eq(pageComponent.workspaceId, workspaceId));
+  const maxComponents = ctx.workspace.limits["page-components"];
+  const remaining = maxComponents - (compCount?.count ?? 0);
+
+  let importedCount = 0;
   for (const resource of phase.resources) {
     if (resource.status === "skipped") continue;
 
@@ -260,15 +268,6 @@ export async function writeComponentsPhase(
           data.monitorId = monitorIdMap.get(data.sourceMonitorId) ?? null;
         }
         if (!data.monitorId) {
-          // Monitor wasn't imported — usually because the monitors
-          // phase was skipped (e.g. `options.includeMonitors === false`)
-          // or the monitor itself failed to import. We fall back to a
-          // static component so the component still lands, but flag
-          // the degrade so the summary doesn't quietly report a
-          // "created" monitor component with no monitor attached.
-          // `resource.error` is set even though the resource will end
-          // up `created` — the other phase writers follow the same
-          // convention when degrading.
           data.type = "static";
           resource.error = data.sourceMonitorId
             ? `Source monitor ${data.sourceMonitorId} was not imported; created as static instead.`
@@ -294,6 +293,11 @@ export async function writeComponentsPhase(
         continue;
       }
 
+      if (importedCount >= remaining) {
+        resource.status = "skipped";
+        resource.error = `Skipped: would exceed component limit (${maxComponents})`;
+        continue;
+      }
       const resolvedGroupId = data.sourceGroupId
         ? groupIdMap.get(data.sourceGroupId) ?? null
         : null;
@@ -321,6 +325,7 @@ export async function writeComponentsPhase(
       componentIdMap.set(resource.sourceId, inserted.id);
       resource.openstatusId = inserted.id;
       resource.status = "created";
+      importedCount++;
 
       await emitAudit(tx, ctx, {
         action: "page_component.create",
@@ -638,23 +643,8 @@ export async function writeMonitorsPhase(
   const maxMonitors = limits.monitors;
   const remaining = maxMonitors - (monitorCount?.count ?? 0);
 
-  if (remaining <= 0) {
-    for (const resource of phase.resources) {
-      resource.status = "skipped";
-      resource.error = `Skipped: monitor limit reached (${maxMonitors})`;
-    }
-    phase.status = computePhaseStatus(phase.resources);
-    return;
-  }
-
   let importedCount = 0;
   for (const resource of phase.resources) {
-    if (importedCount >= remaining) {
-      resource.status = "skipped";
-      resource.error = `Skipped: would exceed monitor limit (${maxMonitors})`;
-      continue;
-    }
-
     try {
       const data = resource.data as {
         workspaceId: number;
@@ -693,6 +683,11 @@ export async function writeMonitorsPhase(
         continue;
       }
 
+      if (importedCount >= remaining) {
+        resource.status = "skipped";
+        resource.error = `Skipped: would exceed monitor limit (${maxMonitors})`;
+        continue;
+      }
       const periodicity = clampPeriodicity(
         data.periodicity,
         limits.periodicity,

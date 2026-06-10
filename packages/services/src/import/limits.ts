@@ -1,4 +1,11 @@
-import { and, count, db as defaultDb, eq, isNull } from "@openstatus/db";
+import {
+  and,
+  count,
+  db as defaultDb,
+  eq,
+  inArray,
+  isNull,
+} from "@openstatus/db";
 import { monitor, pageComponent } from "@openstatus/db/src/schema";
 import type { Limits } from "@openstatus/db/src/schema/plan/schema";
 import type { ImportSummary } from "@openstatus/importers";
@@ -55,20 +62,30 @@ export async function addLimitWarnings(
       .where(eq(pageComponent.workspaceId, config.workspaceId));
     const existingCount = result?.count ?? 0;
     const remaining = maxComponents - existingCount;
-    if (remaining <= 0) {
+
+    // Dedupe: only count resources that would actually be created.
+    const names = componentsPhase.resources.map((r) => r.name);
+    let newCount = componentsPhase.resources.length;
+    if (config.pageId && names.length > 0) {
+      const [dupResult] = await db
+        .select({ count: count() })
+        .from(pageComponent)
+        .where(
+          and(
+            inArray(pageComponent.name, names),
+            eq(pageComponent.pageId, config.pageId),
+          ),
+        );
+      newCount -= dupResult?.count ?? 0;
+    }
+
+    if (newCount > 0 && remaining <= 0) {
       summary.errors.push(
         `Component limit reached (${maxComponents}). Upgrade your plan to import components.`,
       );
-    } else if (componentsPhase.resources.length > remaining) {
-      // Worst-case warning: resource count includes items that will be
-      // skipped as duplicates (phase writers dedupe by name + pageId at
-      // insert time). Phrased as "up to N new" so the number is an
-      // upper bound on quota consumption, not a guaranteed rejection
-      // count. Exact new-vs-duplicate split requires a per-component
-      // existence check we skip at preview time to keep the dry-run
-      // fast.
+    } else if (newCount > remaining) {
       summary.errors.push(
-        `Only ${remaining} new component${remaining === 1 ? "" : "s"} may be created due to plan limit (${maxComponents}); some of the ${componentsPhase.resources.length} in the import may already exist and be skipped.`,
+        `Only ${remaining} new component${remaining === 1 ? "" : "s"} may be created due to plan limit (${maxComponents}); the import contains ${newCount} new component${newCount === 1 ? "" : "s"}.`,
       );
     }
   }
@@ -100,18 +117,33 @@ export async function addLimitWarnings(
         ),
       );
     const remaining = maxMonitors - (monitorCount?.count ?? 0);
-    if (remaining <= 0) {
+
+    // Dedupe: only count resources that would actually be created.
+    const urls = monitorsPhase.resources
+      .map((r) => (r.data as { url?: string } | undefined)?.url)
+      .filter((u): u is string => !!u);
+    let newCount = monitorsPhase.resources.length;
+    if (urls.length > 0) {
+      const [dupResult] = await db
+        .select({ count: count() })
+        .from(monitor)
+        .where(
+          and(
+            inArray(monitor.url, urls),
+            eq(monitor.workspaceId, config.workspaceId),
+            isNull(monitor.deletedAt),
+          ),
+        );
+      newCount -= dupResult?.count ?? 0;
+    }
+
+    if (newCount > 0 && remaining <= 0) {
       summary.errors.push(
         `Monitor limit reached (${maxMonitors}). Upgrade your plan to import monitors.`,
       );
-    } else if (monitorsPhase.resources.length > remaining) {
-      // Same worst-case framing as the components warning — phase
-      // writers dedupe by url + workspaceId at insert time, so the
-      // resource count includes items that will be skipped. The exact
-      // new-vs-existing split needs a per-monitor existence check we
-      // skip at preview time.
+    } else if (newCount > remaining) {
       summary.errors.push(
-        `Only ${remaining} new monitor${remaining === 1 ? "" : "s"} may be created due to plan limit (${maxMonitors}); some of the ${monitorsPhase.resources.length} in the import may already exist and be skipped.`,
+        `Only ${remaining} new monitor${remaining === 1 ? "" : "s"} may be created due to plan limit (${maxMonitors}); the import contains ${newCount} new monitor${newCount === 1 ? "" : "s"}.`,
       );
     }
   }
