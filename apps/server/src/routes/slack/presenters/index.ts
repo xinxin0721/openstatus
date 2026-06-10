@@ -3,6 +3,7 @@ import type { AnyAgentTool } from "@openstatus/services/agent-tools";
 
 import { defaultPresenter } from "./default";
 import { createMaintenancePresenter } from "./maintenance";
+import { pauseMonitorPresenter, resumeMonitorPresenter } from "./monitor";
 import {
   addStatusReportUpdatePresenter,
   createStatusReportPresenter,
@@ -17,6 +18,8 @@ export const presenters: Record<string, Presenter> = {
   update_status_report: updateStatusReportPresenter,
   resolve_status_report: resolveStatusReportPresenter,
   create_maintenance: createMaintenancePresenter,
+  pause_monitor: pauseMonitorPresenter,
+  resume_monitor: resumeMonitorPresenter,
 };
 
 export async function renderToolResult(args: {

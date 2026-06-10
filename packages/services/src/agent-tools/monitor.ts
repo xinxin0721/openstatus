@@ -10,6 +10,8 @@ import {
   listMonitors,
   listResponseLogs,
   monitorTimeRange,
+  pauseMonitor,
+  resumeMonitor,
 } from "../monitor";
 import type { AgentTool } from "./types";
 
@@ -433,6 +435,65 @@ export const getResponseLogTool: AgentTool<
       headers: log.headers,
       assertions: log.assertions,
     };
+  },
+};
+
+const PauseMonitorInputShape = z.object({
+  monitorId: z
+    .number()
+    .int()
+    .describe("Monitor id (numeric). Resolve via list_monitors — never guess."),
+});
+
+const PauseResumeOutput = z.object({
+  monitorId: z.number().int(),
+  active: z.boolean(),
+  changed: z.boolean(),
+});
+
+export const pauseMonitorTool: AgentTool<
+  z.infer<typeof PauseMonitorInputShape>,
+  z.infer<typeof PauseResumeOutput>
+> = {
+  name: "pause_monitor",
+  description:
+    "Pause a monitor by setting its active state to false. The monitor stops being checked but its configuration is preserved. Idempotent — pausing an already-paused monitor succeeds with `changed: false`. Audit-logged.",
+  scope: "write",
+  destructive: true,
+  inputSchema: PauseMonitorInputShape,
+  outputSchema: PauseResumeOutput,
+  approval: {
+    summarize: (input) => ({
+      title: "Pause Monitor",
+      lines: [{ label: "Monitor ID", value: String(input.monitorId) }],
+    }),
+    verb: "paused",
+  },
+  async run({ ctx, input }) {
+    return pauseMonitor({ ctx, input: { id: input.monitorId } });
+  },
+};
+
+export const resumeMonitorTool: AgentTool<
+  z.infer<typeof PauseMonitorInputShape>,
+  z.infer<typeof PauseResumeOutput>
+> = {
+  name: "resume_monitor",
+  description:
+    "Resume a paused monitor by setting its active state to true. The monitor starts being checked again. Idempotent — resuming an already-active monitor succeeds with `changed: false`. Audit-logged.",
+  scope: "write",
+  destructive: true,
+  inputSchema: PauseMonitorInputShape,
+  outputSchema: PauseResumeOutput,
+  approval: {
+    summarize: (input) => ({
+      title: "Resume Monitor",
+      lines: [{ label: "Monitor ID", value: String(input.monitorId) }],
+    }),
+    verb: "resumed",
+  },
+  async run({ ctx, input }) {
+    return resumeMonitor({ ctx, input: { id: input.monitorId } });
   },
 };
 

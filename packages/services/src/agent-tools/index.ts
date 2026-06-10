@@ -9,6 +9,8 @@ import {
   getResponseLogTool,
   listMonitorsTool,
   listResponseLogsTool,
+  pauseMonitorTool,
+  resumeMonitorTool,
 } from "./monitor";
 import { listNotificationsTool } from "./notification";
 import { listStatusPagesTool } from "./page";
@@ -34,6 +36,8 @@ export {
   getResponseLogTool,
   listMonitorsTool,
   listResponseLogsTool,
+  pauseMonitorTool,
+  resumeMonitorTool,
 } from "./monitor";
 export { listNotificationsTool } from "./notification";
 export { listStatusPagesTool } from "./page";
@@ -86,6 +90,8 @@ export const agentTools = {
   get_monitor_summary: getMonitorSummaryTool,
   list_response_logs: listResponseLogsTool,
   get_response_log: getResponseLogTool,
+  pause_monitor: pauseMonitorTool,
+  resume_monitor: resumeMonitorTool,
   list_notifications: listNotificationsTool,
   list_audit_logs: listAuditLogsTool,
   get_audit_log: getAuditLogTool,

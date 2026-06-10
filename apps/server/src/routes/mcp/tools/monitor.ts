@@ -10,6 +10,8 @@ import {
   getResponseLogTool,
   listMonitorsTool,
   listResponseLogsTool,
+  pauseMonitorTool,
+  resumeMonitorTool,
 } from "@openstatus/services/agent-tools";
 
 import { registerRegistryTools } from "./registry-adapter";
@@ -25,5 +27,7 @@ export function registerMonitorTools(
     getMonitorSummaryTool,
     listResponseLogsTool,
     getResponseLogTool,
+    pauseMonitorTool,
+    resumeMonitorTool,
   ]);
 }

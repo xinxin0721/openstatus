@@ -1,6 +1,7 @@
 export { cloneMonitor } from "./clone";
 export { createMonitor } from "./create";
 export { deleteMonitor, deleteMonitors } from "./delete";
+export { pauseMonitor, resumeMonitor, type PauseResumeResult } from "./pause";
 export {
   getMonitorStatus,
   type GetMonitorStatusResult,
@@ -66,6 +67,8 @@ export {
   monitorPeriodicity,
   type MonitorTimeRange,
   monitorTimeRange,
+  PauseMonitorInput,
+  ResumeMonitorInput,
   UpdateMonitorFollowRedirectsInput,
   UpdateMonitorGeneralInput,
   UpdateMonitorNotifiersInput,

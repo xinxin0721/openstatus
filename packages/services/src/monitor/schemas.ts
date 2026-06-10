@@ -128,6 +128,12 @@ export const BulkUpdateMonitorsInput = z.object({
 });
 export type BulkUpdateMonitorsInput = z.infer<typeof BulkUpdateMonitorsInput>;
 
+export const PauseMonitorInput = z.object({ id: z.number().int() });
+export type PauseMonitorInput = z.infer<typeof PauseMonitorInput>;
+
+export const ResumeMonitorInput = z.object({ id: z.number().int() });
+export type ResumeMonitorInput = z.infer<typeof ResumeMonitorInput>;
+
 export const DeleteMonitorInput = z.object({ id: z.number().int() });
 export type DeleteMonitorInput = z.infer<typeof DeleteMonitorInput>;
 
