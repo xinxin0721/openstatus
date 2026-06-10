@@ -10,6 +10,7 @@ import {
   listMonitors,
   listResponseLogs,
   monitorTimeRange,
+  setMonitorActive,
 } from "../monitor";
 import type { AgentTool } from "./types";
 
@@ -445,3 +446,87 @@ function agentTimeRangeToTimestampWindow(value: MonitorTimeRange): {
   const ms = value === "1d" ? day : value === "7d" ? 7 * day : 14 * day;
   return { from: to - ms, to };
 }
+
+// ── pause / resume ──────────────────────────────────────────────────
+
+const PauseResumeMonitorInput = z.object({
+  monitorId: z
+    .number()
+    .int()
+    .describe("Monitor id (numeric). Resolve via list_monitors — never guess."),
+});
+
+const PauseResumeMonitorOutput = z.object({
+  monitorId: z.number().int(),
+  name: z.string(),
+  active: z.boolean(),
+  changed: z
+    .boolean()
+    .describe(
+      "Whether the active flag was actually toggled. false when the monitor was already in the target state.",
+    ),
+});
+
+export const pauseMonitorTool: AgentTool<
+  z.infer<typeof PauseResumeMonitorInput>,
+  z.infer<typeof PauseResumeMonitorOutput>
+> = {
+  name: "pause_monitor",
+  description:
+    "Pause a monitor — sets active=false so scheduled checks stop running. Idempotent: pausing an already-paused monitor succeeds and returns changed=false.",
+  scope: "write",
+  destructive: true,
+  inputSchema: PauseResumeMonitorInput,
+  outputSchema: PauseResumeMonitorOutput,
+  approval: {
+    summarize: (input) => ({
+      title: `Pause Monitor #${input.monitorId}`,
+      lines: [{ label: "Monitor ID", value: String(input.monitorId) }],
+    }),
+    verb: "paused",
+  },
+  async run({ ctx, input }) {
+    const { monitor: m, changed } = await setMonitorActive({
+      ctx,
+      input: { id: input.monitorId, active: false },
+    });
+    return {
+      monitorId: m.id,
+      name: m.name,
+      active: m.active ?? false,
+      changed,
+    };
+  },
+};
+
+export const resumeMonitorTool: AgentTool<
+  z.infer<typeof PauseResumeMonitorInput>,
+  z.infer<typeof PauseResumeMonitorOutput>
+> = {
+  name: "resume_monitor",
+  description:
+    "Resume a paused monitor — sets active=true so scheduled checks start running again. Idempotent: resuming an already-active monitor succeeds and returns changed=false.",
+  scope: "write",
+  destructive: true,
+  inputSchema: PauseResumeMonitorInput,
+  outputSchema: PauseResumeMonitorOutput,
+  approval: {
+    summarize: (input) => ({
+      title: `Resume Monitor #${input.monitorId}`,
+      lines: [{ label: "Monitor ID", value: String(input.monitorId) }],
+    }),
+    verb: "resumed",
+  },
+  async run({ ctx, input }) {
+    const { monitor: m, changed } = await setMonitorActive({
+      ctx,
+      input: { id: input.monitorId, active: true },
+    });
+    return {
+      monitorId: m.id,
+      name: m.name,
+      active: m.active ?? true,
+      changed,
+    };
+  },
+};

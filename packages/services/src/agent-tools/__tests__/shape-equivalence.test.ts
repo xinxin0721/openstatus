@@ -118,6 +118,26 @@ describe("agent-tool shape equivalence", () => {
   });
 
   // get_response_log requires a Tinybird row; covered by RPC handler tests.
+
+  test("pause_monitor output matches schema", async () => {
+    const tool = agentTools.pause_monitor;
+    const result = await tool.run({
+      ctx: teamCtx,
+      input: { monitorId: SEEDED_TEAM_MONITOR_ID },
+    });
+    const parsed = tool.outputSchema.safeParse(result);
+    expect(parsed.success, parsed.error?.message).toBe(true);
+  });
+
+  test("resume_monitor output matches schema", async () => {
+    const tool = agentTools.resume_monitor;
+    const result = await tool.run({
+      ctx: teamCtx,
+      input: { monitorId: SEEDED_TEAM_MONITOR_ID },
+    });
+    const parsed = tool.outputSchema.safeParse(result);
+    expect(parsed.success, parsed.error?.message).toBe(true);
+  });
 });
 
 describe("approval metadata contract", () => {

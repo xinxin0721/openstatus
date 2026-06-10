@@ -13,10 +13,12 @@ import {
   SEEDED_WORKSPACE_TEAM_ID,
 } from "../../../test/fixtures";
 import {
+  clearAuditLogFor,
   expectAuditRow,
   loadSeededWorkspace,
   makeApiKeyCtx,
   makeUserCtx,
+  readAuditLog,
   withTestTransaction,
 } from "../../../test/helpers";
 import type { ServiceContext } from "../../context";
@@ -26,7 +28,7 @@ import { createMonitor } from "../create";
 import { deleteMonitor, deleteMonitors } from "../delete";
 import { getMonitor, listMonitors } from "../list";
 import { updateMonitorNotifiers, updateMonitorTags } from "../relations";
-import { updateMonitorGeneral } from "../update";
+import { setMonitorActive, updateMonitorGeneral } from "../update";
 
 const TEST_PREFIX = "svc-monitor-test";
 
@@ -575,6 +577,194 @@ describe("updateMonitorGeneral", () => {
         entityId: row.id,
         db: tx,
       });
+    });
+  });
+});
+
+describe("setMonitorActive", () => {
+  test("pause: active true → false + audit", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-pause`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: true,
+        },
+      });
+
+      const result = await setMonitorActive({
+        ctx,
+        input: { id: row.id, active: false },
+      });
+
+      expect(result.changed).toBe(true);
+      expect(result.monitor.active).toBe(false);
+      await expectAuditRow({
+        workspaceId: teamCtx.workspace.id,
+        action: "monitor.update",
+        entityType: "monitor",
+        entityId: row.id,
+        db: tx,
+      });
+    });
+  });
+
+  test("resume: active false → true + audit", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-resume`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: false,
+        },
+      });
+
+      const result = await setMonitorActive({
+        ctx,
+        input: { id: row.id, active: true },
+      });
+
+      expect(result.changed).toBe(true);
+      expect(result.monitor.active).toBe(true);
+      await expectAuditRow({
+        workspaceId: teamCtx.workspace.id,
+        action: "monitor.update",
+        entityType: "monitor",
+        entityId: row.id,
+        db: tx,
+      });
+    });
+  });
+
+  test("idempotent pause — changed=false, no audit", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-idem-pause`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: false,
+        },
+      });
+
+      await clearAuditLogFor({
+        entityType: "monitor",
+        entityIds: [row.id],
+        db: tx,
+      });
+
+      const result = await setMonitorActive({
+        ctx,
+        input: { id: row.id, active: false },
+      });
+
+      expect(result.changed).toBe(false);
+      expect(result.monitor.active).toBe(false);
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "monitor",
+        entityId: row.id,
+        db: tx,
+      });
+      expect(rows).toHaveLength(0);
+    });
+  });
+
+  test("idempotent resume — changed=false, no audit", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-idem-resume`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: true,
+        },
+      });
+
+      await clearAuditLogFor({
+        entityType: "monitor",
+        entityIds: [row.id],
+        db: tx,
+      });
+
+      const result = await setMonitorActive({
+        ctx,
+        input: { id: row.id, active: true },
+      });
+
+      expect(result.changed).toBe(false);
+      expect(result.monitor.active).toBe(true);
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "monitor",
+        entityId: row.id,
+        db: tx,
+      });
+      expect(rows).toHaveLength(0);
+    });
+  });
+
+  test("cross-workspace → NotFoundError", async () => {
+    await withTestTransaction(async (tx) => {
+      const row = await createMonitor({
+        ctx: { ...teamCtx, db: tx },
+        input: {
+          name: `${TEST_PREFIX}-cross-ws`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: true,
+        },
+      });
+      await expect(
+        setMonitorActive({
+          ctx: { ...freeCtx, db: tx },
+          input: { id: row.id, active: false },
+        }),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+
+  test("rejects read-only actor", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = {
+        ...makeApiKeyCtx(teamCtx.workspace, {
+          keyId: "k-read",
+          userId: 1,
+          scopes: ["read"],
+        }),
+        db: tx,
+      };
+      await expect(
+        setMonitorActive({
+          ctx,
+          input: { id: 999, active: false },
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
     });
   });
 });

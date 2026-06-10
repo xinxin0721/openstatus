@@ -178,3 +178,9 @@ export const GetResponseLogInput = z.object({
   logId: z.string().min(1),
 });
 export type GetResponseLogInput = z.infer<typeof GetResponseLogInput>;
+
+export const SetMonitorActiveInput = z.object({
+  id: z.number().int(),
+  active: z.boolean(),
+});
+export type SetMonitorActiveInput = z.infer<typeof SetMonitorActiveInput>;

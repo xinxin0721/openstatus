@@ -41,6 +41,7 @@ export {
 } from "./stream-monitor-preview";
 export {
   bulkUpdateMonitors,
+  setMonitorActive,
   updateMonitorFollowRedirects,
   updateMonitorGeneral,
   updateMonitorOtel,
@@ -66,6 +67,7 @@ export {
   monitorPeriodicity,
   type MonitorTimeRange,
   monitorTimeRange,
+  SetMonitorActiveInput,
   UpdateMonitorFollowRedirectsInput,
   UpdateMonitorGeneralInput,
   UpdateMonitorNotifiersInput,

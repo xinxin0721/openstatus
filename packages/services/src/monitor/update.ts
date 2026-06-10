@@ -12,6 +12,7 @@ import {
 } from "./internal";
 import {
   BulkUpdateMonitorsInput,
+  SetMonitorActiveInput,
   UpdateMonitorFollowRedirectsInput,
   UpdateMonitorGeneralInput,
   UpdateMonitorOtelInput,
@@ -294,5 +295,54 @@ export async function bulkUpdateMonitors(args: {
         after: updated,
       });
     }
+  });
+}
+
+/**
+ * Idempotent: if the monitor already has the requested `active` value the
+ * DB write and audit row are skipped, and `changed` returns `false`.
+ */
+export async function setMonitorActive(args: {
+  ctx: ServiceContext;
+  input: SetMonitorActiveInput;
+}): Promise<{ monitor: Monitor; changed: boolean }> {
+  const { ctx } = args;
+  requireScope(ctx, "write");
+  const input = SetMonitorActiveInput.parse(args.input);
+
+  return withTransaction(ctx, async (tx) => {
+    const existing = await getMonitorInWorkspace({
+      tx,
+      id: input.id,
+      workspaceId: ctx.workspace.id,
+    });
+
+    // `active` is nullable in the DB schema (defaults true).
+    if ((existing.active ?? true) === input.active) {
+      return {
+        monitor: selectMonitorSchema.parse(existing),
+        changed: false,
+      };
+    }
+
+    const updated = await tx
+      .update(monitor)
+      .set({ active: input.active, updatedAt: new Date() })
+      .where(eq(monitor.id, existing.id))
+      .returning()
+      .get();
+
+    await emitAudit(tx, ctx, {
+      action: "monitor.update",
+      entityType: "monitor",
+      entityId: existing.id,
+      before: existing,
+      after: updated,
+    });
+
+    return {
+      monitor: selectMonitorSchema.parse(updated),
+      changed: true,
+    };
   });
 }
