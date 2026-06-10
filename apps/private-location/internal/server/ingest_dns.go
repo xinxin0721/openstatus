@@ -42,7 +42,7 @@ func (h *privateLocationHandler) IngestDNS(ctx context.Context, req *connect.Req
 		return nil, NewValidationError(err)
 	}
 
-	ic, err := h.getIngestContext(ctx, token, req.Msg.Id)
+	ic, err := h.getIngestContext(ctx, token, req.Msg.MonitorId)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -82,7 +82,7 @@ func (h *privateLocationHandler) IngestDNS(ctx context.Context, req *connect.Req
 		Latency:       req.Msg.Latency,
 		CronTimestamp: req.Msg.CronTimestamp,
 		Trigger:       "cron",
-		URI:           req.Msg.Uri,
+		URI:           ic.Monitor.URL,
 		RequestStatus: req.Msg.RequestStatus,
 		Records:       string(recordsJSON),
 	}
