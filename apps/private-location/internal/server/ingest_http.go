@@ -63,7 +63,7 @@ func (h *privateLocationHandler) IngestHTTP(ctx context.Context, req *connect.Re
 		ID:            req.Msg.Id,
 		Latency:       req.Msg.Latency,
 		StatusCode:    int(req.Msg.StatusCode),
-		MonitorID:     req.Msg.MonitorId,
+		MonitorID:     strconv.Itoa(ic.Monitor.ID),
 		Region:        strconv.Itoa(ic.Region.ID),
 		WorkspaceID:   strconv.Itoa(ic.Monitor.WorkspaceID),
 		Timestamp:     req.Msg.Timestamp,

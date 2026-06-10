@@ -28,11 +28,11 @@ func TestIngestDNS_Unauthenticated(t *testing.T) {
 	}
 }
 
-func TestIngestDNS_ValidationError_EmptyID(t *testing.T) {
+func TestIngestDNS_ValidationError_EmptyMonitorID(t *testing.T) {
 	h := server.NewPrivateLocationServer(testDB(), tinybird.NewClient(http.DefaultClient, ""))
 
 	req := connect.NewRequest(&private_locationv1.IngestDNSRequest{
-		Id:        "",
+		MonitorId: "",
 		Timestamp: 1234567890,
 	})
 	req.Header().Set("openstatus-token", "my-secret-key")
@@ -53,7 +53,7 @@ func TestIngestDNS_ValidationError_InvalidTimestamp(t *testing.T) {
 	h := server.NewPrivateLocationServer(testDB(), tinybird.NewClient(http.DefaultClient, ""))
 
 	req := connect.NewRequest(&private_locationv1.IngestDNSRequest{
-		Id:        "dns-123",
+		MonitorId: "5",
 		Timestamp: 0, // Invalid - must be positive
 	})
 	req.Header().Set("openstatus-token", "my-secret-key")
@@ -74,7 +74,7 @@ func TestIngestDNS_ValidationError_NegativeLatency(t *testing.T) {
 	h := server.NewPrivateLocationServer(testDB(), tinybird.NewClient(http.DefaultClient, ""))
 
 	req := connect.NewRequest(&private_locationv1.IngestDNSRequest{
-		Id:        "dns-123",
+		MonitorId: "5",
 		Latency:   -100,
 		Timestamp: 1234567890,
 	})
@@ -96,7 +96,8 @@ func TestIngestDNS_DBError(t *testing.T) {
 	h := server.NewPrivateLocationServer(testDB(), tinybird.NewClient(http.DefaultClient, ""))
 
 	req := connect.NewRequest(&private_locationv1.IngestDNSRequest{
-		Id:        "nonexistent-monitor",
+		Id:        "check-result-1",
+		MonitorId: "nonexistent",
 		Timestamp: 1234567890,
 	})
 	req.Header().Set("openstatus-token", "invalid-token")
@@ -117,7 +118,8 @@ func TestIngestDNS_MonitorNotExist(t *testing.T) {
 	h := server.NewPrivateLocationServer(testDB(), tinybird.NewClient(http.DefaultClient, ""))
 
 	req := connect.NewRequest(&private_locationv1.IngestDNSRequest{
-		Id:        "nonexistent-monitor",
+		Id:        "check-result-1",
+		MonitorId: "nonexistent",
 		Timestamp: 1234567890,
 	})
 	req.Header().Set("openstatus-token", "my-secret-key")
@@ -138,7 +140,8 @@ func TestIngestDNS_MonitorExist(t *testing.T) {
 	h := server.NewPrivateLocationServer(testDB(), getTBClient(context.Background()))
 
 	req := connect.NewRequest(&private_locationv1.IngestDNSRequest{
-		Id:            "5",
+		Id:            "check-result-1",
+		MonitorId:     "5",
 		Timestamp:     1234567890,
 		Latency:       50,
 		CronTimestamp: 1234567800,
@@ -161,7 +164,8 @@ func TestIngestDNS_WithRecords(t *testing.T) {
 	h := server.NewPrivateLocationServer(testDB(), getTBClient(context.Background()))
 
 	req := connect.NewRequest(&private_locationv1.IngestDNSRequest{
-		Id:            "5",
+		Id:            "check-result-2",
+		MonitorId:     "5",
 		Timestamp:     1234567890,
 		Latency:       50,
 		CronTimestamp: 1234567800,
@@ -191,7 +195,8 @@ func TestIngestDNS_WithError(t *testing.T) {
 	h := server.NewPrivateLocationServer(testDB(), getTBClient(context.Background()))
 
 	req := connect.NewRequest(&private_locationv1.IngestDNSRequest{
-		Id:            "5",
+		Id:            "check-result-3",
+		MonitorId:     "5",
 		Timestamp:     1234567890,
 		Latency:       0,
 		CronTimestamp: 1234567800,
