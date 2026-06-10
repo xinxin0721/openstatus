@@ -454,4 +454,205 @@ describe("getExternalComponentBySlug", () => {
     expect(res.service).not.toBeNull();
     expect(res.component).toBeNull();
   });
+
+  test("successive renames: all old slugs resolve to the latest slug", async () => {
+    const serviceSlug = `${TEST_PREFIX}-multirename`;
+    const serviceId = await seedService({ slug: serviceSlug });
+
+    // T1: insert as "Frankfurt" → slug "frankfurt"
+    await upsertExternalComponentsForService({
+      externalServiceId: serviceId,
+      now: new Date("2024-06-01T00:00:00.000Z"),
+      components: [
+        {
+          upstreamComponentId: "r1",
+          name: "Frankfurt",
+          position: 0,
+          indicator: "none",
+          status: "operational",
+        },
+      ],
+    });
+
+    // T2: rename to "EU Central" → slug "eu-central", alias ["frankfurt"]
+    await upsertExternalComponentsForService({
+      externalServiceId: serviceId,
+      now: new Date("2024-06-01T01:00:00.000Z"),
+      components: [
+        {
+          upstreamComponentId: "r1",
+          name: "EU Central",
+          position: 0,
+          indicator: "none",
+          status: "operational",
+        },
+      ],
+    });
+
+    // T3: rename to "EMEA Central" → slug "emea-central", aliases ["frankfurt", "eu-central"]
+    await upsertExternalComponentsForService({
+      externalServiceId: serviceId,
+      now: new Date("2024-06-01T02:00:00.000Z"),
+      components: [
+        {
+          upstreamComponentId: "r1",
+          name: "EMEA Central",
+          position: 0,
+          indicator: "none",
+          status: "operational",
+        },
+      ],
+    });
+
+    // verify DB aliases
+    const rows = await db
+      .select()
+      .from(externalServiceComponent)
+      .where(
+        and(
+          eq(externalServiceComponent.externalServiceId, serviceId),
+          eq(externalServiceComponent.upstreamComponentId, "r1"),
+        ),
+      )
+      .all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.slug).toBe("emea-central");
+    expect(rows[0]?.aliases).toContain("frankfurt");
+    expect(rows[0]?.aliases).toContain("eu-central");
+
+    // all three slugs resolve to the same component
+    const byCurrent = await getExternalComponentBySlug({
+      serviceSlug,
+      componentSlug: "emea-central",
+    });
+    expect(byCurrent.component?.slug).toBe("emea-central");
+
+    const byFirst = await getExternalComponentBySlug({
+      serviceSlug,
+      componentSlug: "frankfurt",
+    });
+    expect(byFirst.component?.slug).toBe("emea-central");
+
+    const bySecond = await getExternalComponentBySlug({
+      serviceSlug,
+      componentSlug: "eu-central",
+    });
+    expect(bySecond.component?.slug).toBe("emea-central");
+  });
+
+  test("cross-rename: both components get suffixed slugs and old slugs resolve", async () => {
+    const serviceSlug = `${TEST_PREFIX}-crossrename`;
+    const serviceId = await seedService({ slug: serviceSlug });
+
+    // T1: create A="API" (slug "api") and B="Gateway" (slug "gateway")
+    await upsertExternalComponentsForService({
+      externalServiceId: serviceId,
+      now: new Date("2024-06-01T00:00:00.000Z"),
+      components: [
+        {
+          upstreamComponentId: "a",
+          name: "API",
+          position: 0,
+          indicator: "none",
+          status: "operational",
+        },
+        {
+          upstreamComponentId: "b",
+          name: "Gateway",
+          position: 1,
+          indicator: "none",
+          status: "operational",
+        },
+      ],
+    });
+
+    // T2: cross-rename A→"Gateway", B→"API"
+    await upsertExternalComponentsForService({
+      externalServiceId: serviceId,
+      now: new Date("2024-06-01T01:00:00.000Z"),
+      components: [
+        {
+          upstreamComponentId: "a",
+          name: "Gateway",
+          position: 0,
+          indicator: "none",
+          status: "operational",
+        },
+        {
+          upstreamComponentId: "b",
+          name: "API",
+          position: 1,
+          indicator: "none",
+          status: "operational",
+        },
+      ],
+    });
+
+    // "api" (old slug of A) should resolve to A
+    const byOldA = await getExternalComponentBySlug({
+      serviceSlug,
+      componentSlug: "api",
+    });
+    expect(byOldA.component).not.toBeNull();
+    expect(byOldA.component?.name).toBe("Gateway");
+
+    // "gateway" (old slug of B) should resolve to B
+    const byOldB = await getExternalComponentBySlug({
+      serviceSlug,
+      componentSlug: "gateway",
+    });
+    expect(byOldB.component).not.toBeNull();
+    expect(byOldB.component?.name).toBe("API");
+  });
+
+  test("upsert correctly writes aliases to DB after rename", async () => {
+    const serviceSlug = `${TEST_PREFIX}-dbalias`;
+    const serviceId = await seedService({ slug: serviceSlug });
+
+    await upsertExternalComponentsForService({
+      externalServiceId: serviceId,
+      now: new Date("2024-06-01T00:00:00.000Z"),
+      components: [
+        {
+          upstreamComponentId: "c1",
+          name: "US East",
+          position: 0,
+          indicator: "none",
+          status: "operational",
+        },
+      ],
+    });
+
+    // rename
+    await upsertExternalComponentsForService({
+      externalServiceId: serviceId,
+      now: new Date("2024-06-01T01:00:00.000Z"),
+      components: [
+        {
+          upstreamComponentId: "c1",
+          name: "US East (Virginia)",
+          position: 0,
+          indicator: "none",
+          status: "operational",
+        },
+      ],
+    });
+
+    const rows = await db
+      .select({
+        slug: externalServiceComponent.slug,
+        aliases: externalServiceComponent.aliases,
+      })
+      .from(externalServiceComponent)
+      .where(
+        and(
+          eq(externalServiceComponent.externalServiceId, serviceId),
+          eq(externalServiceComponent.upstreamComponentId, "c1"),
+        ),
+      )
+      .all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.slug).toBe("us-east-virginia");
+    expect(rows[0]?.aliases).toEqual(["us-east"]);
+  });
 });
