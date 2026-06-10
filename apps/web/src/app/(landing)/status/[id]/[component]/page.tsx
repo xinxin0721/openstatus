@@ -71,10 +71,7 @@ export default async function Page(args: { params: Promise<RouteParams> }) {
   );
   if (!service || !component) notFound();
 
-  if (service.slug !== id) {
-    permanentRedirect(`/status/${service.slug}/${componentParam}`);
-  }
-  if (component.slug !== componentParam) {
+  if (service.slug !== id || component.slug !== componentParam) {
     permanentRedirect(`/status/${service.slug}/${component.slug}`);
   }
 

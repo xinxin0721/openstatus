@@ -109,4 +109,83 @@ describe("assignComponentSlugs", () => {
     });
     expect(out.get("b")).toEqual({ slug: "frankfurt-2", aliases: [] });
   });
+
+  test("rename collision: A renames to B's current name — A gets suffix, B keeps slug", () => {
+    const out = assignComponentSlugs({
+      existing: [
+        {
+          upstreamComponentId: "a",
+          name: "Monitoring",
+          slug: "monitoring",
+          aliases: [],
+        },
+        {
+          upstreamComponentId: "b",
+          name: "API",
+          slug: "api",
+          aliases: [],
+        },
+      ],
+      incoming: [
+        { upstreamComponentId: "a", name: "API" },
+        { upstreamComponentId: "b", name: "API" },
+      ],
+    });
+    // "a" processed first (alphabetical upstream id): wants "api", but "b" owns it
+    expect(out.get("a")).toEqual({ slug: "api-2", aliases: ["monitoring"] });
+    // "b" name unchanged → keeps slug
+    expect(out.get("b")).toEqual({ slug: "api", aliases: [] });
+  });
+
+  test("cascading renames accumulate aliases across multiple ticks", () => {
+    // tick 1: "Alpha" → "Beta"
+    const tick1 = assignComponentSlugs({
+      existing: [
+        {
+          upstreamComponentId: "x",
+          name: "Alpha",
+          slug: "alpha",
+          aliases: [],
+        },
+      ],
+      incoming: [{ upstreamComponentId: "x", name: "Beta" }],
+    });
+    expect(tick1.get("x")).toEqual({ slug: "beta", aliases: ["alpha"] });
+
+    // tick 2: "Beta" → "Gamma"
+    const tick2 = assignComponentSlugs({
+      existing: [
+        {
+          upstreamComponentId: "x",
+          name: "Beta",
+          slug: "beta",
+          aliases: ["alpha"],
+        },
+      ],
+      incoming: [{ upstreamComponentId: "x", name: "Gamma" }],
+    });
+    expect(tick2.get("x")).toEqual({
+      slug: "gamma",
+      aliases: ["alpha", "beta"],
+    });
+  });
+
+  test("rename back to old name cleans aliases correctly", () => {
+    // component was "alpha" (alias: []), renamed to "beta" (alias: ["alpha"]),
+    // then renamed back to "Alpha"
+    const out = assignComponentSlugs({
+      existing: [
+        {
+          upstreamComponentId: "x",
+          name: "Beta",
+          slug: "beta",
+          aliases: ["alpha"],
+        },
+      ],
+      incoming: [{ upstreamComponentId: "x", name: "Alpha" }],
+    });
+    // new slug "alpha" is generated; "beta" goes to aliases;
+    // "alpha" removed from aliases (it's now the current slug)
+    expect(out.get("x")).toEqual({ slug: "alpha", aliases: ["beta"] });
+  });
 });
