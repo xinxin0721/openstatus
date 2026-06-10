@@ -7,6 +7,7 @@ import {
 } from "@openstatus/db/src/schema";
 
 import { emitAudit } from "../audit";
+import { requireScope } from "../auth";
 import { type ServiceContext, withTransaction } from "../context";
 import { LimitExceededError } from "../errors";
 import {
@@ -31,6 +32,7 @@ export async function updateMonitorSchedulingRegions(args: {
   input: UpdateMonitorSchedulingRegionsInput;
 }): Promise<void> {
   const { ctx } = args;
+  requireScope(ctx, "write");
   const input = UpdateMonitorSchedulingRegionsInput.parse(args.input);
   const limits = ctx.workspace.limits;
 
@@ -62,6 +64,17 @@ export async function updateMonitorSchedulingRegions(args: {
       privateLocationIds: input.privateLocations,
     });
 
+    // Capture pre-mutation private-location set before the delete.
+    const existingLocationIds = (
+      await tx
+        .select({
+          privateLocationId: privateLocationToMonitors.privateLocationId,
+        })
+        .from(privateLocationToMonitors)
+        .where(eq(privateLocationToMonitors.monitorId, existing.id))
+        .all()
+    ).map((r) => r.privateLocationId);
+
     const updated = await tx
       .update(monitor)
       .set({
@@ -85,15 +98,20 @@ export async function updateMonitorSchedulingRegions(args: {
       );
     }
 
-    // `before`/`after` carry the `regions` + `periodicity` diff.
-    // Private-location membership lives in a join table and isn't
-    // reflected in the snapshot — documented gap, not a bug.
     await emitAudit(tx, ctx, {
       action: "monitor.update",
       entityType: "monitor",
       entityId: existing.id,
-      before: existing,
-      after: updated,
+      before: {
+        regions: existing.regions,
+        periodicity: existing.periodicity,
+        privateLocationIds: [...existingLocationIds].sort(),
+      },
+      after: {
+        regions: updated.regions,
+        periodicity: updated.periodicity,
+        privateLocationIds: [...validatedLocations].sort(),
+      },
     });
   });
 }
@@ -104,6 +122,7 @@ export async function updateMonitorTags(args: {
   input: UpdateMonitorTagsInput;
 }): Promise<void> {
   const { ctx } = args;
+  requireScope(ctx, "write");
   const input = UpdateMonitorTagsInput.parse(args.input);
 
   await withTransaction(ctx, async (tx) => {
@@ -157,6 +176,7 @@ export async function updateMonitorNotifiers(args: {
   input: UpdateMonitorNotifiersInput;
 }): Promise<void> {
   const { ctx } = args;
+  requireScope(ctx, "write");
   const input = UpdateMonitorNotifiersInput.parse(args.input);
 
   await withTransaction(ctx, async (tx) => {

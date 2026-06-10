@@ -6,6 +6,8 @@ import {
   monitorTagsToMonitors,
   notification,
   notificationsToMonitors,
+  privateLocation,
+  privateLocationToMonitors,
 } from "@openstatus/db/src/schema";
 
 import {
@@ -17,6 +19,7 @@ import {
   loadSeededWorkspace,
   makeApiKeyCtx,
   makeUserCtx,
+  readAuditLog,
   withTestTransaction,
 } from "../../../test/helpers";
 import type { ServiceContext } from "../../context";
@@ -25,7 +28,11 @@ import { cloneMonitor } from "../clone";
 import { createMonitor } from "../create";
 import { deleteMonitor, deleteMonitors } from "../delete";
 import { getMonitor, listMonitors } from "../list";
-import { updateMonitorNotifiers, updateMonitorTags } from "../relations";
+import {
+  updateMonitorNotifiers,
+  updateMonitorSchedulingRegions,
+  updateMonitorTags,
+} from "../relations";
 import { updateMonitorGeneral } from "../update";
 
 const TEST_PREFIX = "svc-monitor-test";
@@ -34,6 +41,7 @@ let teamCtx: ServiceContext;
 let freeCtx: ServiceContext;
 let testTagId: number;
 let testNotificationId: number;
+let testPrivateLocationId: number;
 
 beforeAll(async () => {
   const team = await loadSeededWorkspace(SEEDED_WORKSPACE_TEAM_ID);
@@ -63,6 +71,17 @@ beforeAll(async () => {
     .returning()
     .get();
   testNotificationId = notifRow.id;
+
+  const plRow = await db
+    .insert(privateLocation)
+    .values({
+      workspaceId: team.id,
+      name: `${TEST_PREFIX}-pl`,
+      token: "test-token",
+    })
+    .returning()
+    .get();
+  testPrivateLocationId = plRow.id;
 });
 
 afterAll(async () => {
@@ -73,6 +92,10 @@ afterAll(async () => {
   await db
     .delete(notification)
     .where(eq(notification.id, testNotificationId))
+    .catch(() => undefined);
+  await db
+    .delete(privateLocation)
+    .where(eq(privateLocation.id, testPrivateLocationId))
     .catch(() => undefined);
 });
 
@@ -491,6 +514,266 @@ describe("updateMonitorTags / updateMonitorNotifiers", () => {
           input: { id: freeMonitor.id, notifiers: [testNotificationId] },
         }),
       ).rejects.toBeInstanceOf(ForbiddenError);
+    });
+  });
+
+  test("updateMonitorTags rejects read-only actor", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-tags-ro`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: false,
+        },
+      });
+      const roCtx = {
+        ...makeApiKeyCtx(teamCtx.workspace, {
+          keyId: "k-tags-ro",
+          userId: 1,
+          scopes: ["read"],
+        }),
+        db: tx,
+      };
+      await expect(
+        updateMonitorTags({
+          ctx: roCtx,
+          input: { id: row.id, tags: [testTagId] },
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+    });
+  });
+
+  test("updateMonitorNotifiers rejects read-only actor", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-notif-ro`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: false,
+        },
+      });
+      const roCtx = {
+        ...makeApiKeyCtx(teamCtx.workspace, {
+          keyId: "k-notif-ro",
+          userId: 1,
+          scopes: ["read"],
+        }),
+        db: tx,
+      };
+      await expect(
+        updateMonitorNotifiers({
+          ctx: roCtx,
+          input: { id: row.id, notifiers: [testNotificationId] },
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+    });
+  });
+
+  test("updateMonitorTags emits audit with before/after tagIds", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-tags-audit`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: false,
+        },
+      });
+      await updateMonitorTags({
+        ctx,
+        input: { id: row.id, tags: [testTagId] },
+      });
+      await updateMonitorTags({
+        ctx,
+        input: { id: row.id, tags: [] },
+      });
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "monitor",
+        entityId: row.id,
+        db: tx,
+      });
+      const last = rows[0];
+      expect(last.action).toBe("monitor.update");
+      expect((last.before as { tagIds: number[] }).tagIds).toEqual([testTagId]);
+      expect((last.after as { tagIds: number[] }).tagIds).toEqual([]);
+    });
+  });
+
+  test("updateMonitorNotifiers emits audit with before/after notificationIds", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-notif-audit`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: false,
+        },
+      });
+      await updateMonitorNotifiers({
+        ctx,
+        input: { id: row.id, notifiers: [testNotificationId] },
+      });
+      await updateMonitorNotifiers({
+        ctx,
+        input: { id: row.id, notifiers: [] },
+      });
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "monitor",
+        entityId: row.id,
+        db: tx,
+      });
+      const last = rows[0];
+      expect(last.action).toBe("monitor.update");
+      expect(
+        (last.before as { notificationIds: number[] }).notificationIds,
+      ).toEqual([testNotificationId]);
+      expect(
+        (last.after as { notificationIds: number[] }).notificationIds,
+      ).toEqual([]);
+    });
+  });
+});
+
+describe("updateMonitorSchedulingRegions", () => {
+  test("rejects read-only actor", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-sched-ro`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: false,
+        },
+      });
+      const roCtx = {
+        ...makeApiKeyCtx(teamCtx.workspace, {
+          keyId: "k-sched-ro",
+          userId: 1,
+          scopes: ["read"],
+        }),
+        db: tx,
+      };
+      await expect(
+        updateMonitorSchedulingRegions({
+          ctx: roCtx,
+          input: {
+            id: row.id,
+            regions: row.regions,
+            periodicity: row.periodicity,
+            privateLocations: [],
+          },
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+    });
+  });
+
+  test("emits audit with privateLocationIds in before/after", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-sched-audit`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: false,
+        },
+      });
+      await updateMonitorSchedulingRegions({
+        ctx,
+        input: {
+          id: row.id,
+          regions: row.regions,
+          periodicity: row.periodicity,
+          privateLocations: [testPrivateLocationId],
+        },
+      });
+      await updateMonitorSchedulingRegions({
+        ctx,
+        input: {
+          id: row.id,
+          regions: row.regions,
+          periodicity: row.periodicity,
+          privateLocations: [],
+        },
+      });
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "monitor",
+        entityId: row.id,
+        db: tx,
+      });
+      const last = rows[0];
+      expect(last.action).toBe("monitor.update");
+      const before = last.before as { privateLocationIds: number[] };
+      const after = last.after as { privateLocationIds: number[] };
+      expect(before.privateLocationIds).toEqual([testPrivateLocationId]);
+      expect(after.privateLocationIds).toEqual([]);
+    });
+  });
+
+  test("deduplicates private location ids", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createMonitor({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-sched-dedup`,
+          jobType: "http",
+          url: "https://example.com",
+          method: "GET",
+          headers: [],
+          assertions: [],
+          active: false,
+        },
+      });
+      await updateMonitorSchedulingRegions({
+        ctx,
+        input: {
+          id: row.id,
+          regions: row.regions,
+          periodicity: row.periodicity,
+          privateLocations: [testPrivateLocationId, testPrivateLocationId],
+        },
+      });
+      const assoc = await tx
+        .select()
+        .from(privateLocationToMonitors)
+        .where(eq(privateLocationToMonitors.monitorId, row.id))
+        .all();
+      expect(assoc).toHaveLength(1);
     });
   });
 });
