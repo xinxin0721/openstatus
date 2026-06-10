@@ -1,4 +1,11 @@
-import { and, count, db as defaultDb, eq, isNull } from "@openstatus/db";
+import {
+  and,
+  count,
+  db as defaultDb,
+  eq,
+  inArray,
+  isNull,
+} from "@openstatus/db";
 import { monitor, pageComponent } from "@openstatus/db/src/schema";
 import type { Limits } from "@openstatus/db/src/schema/plan/schema";
 import type { ImportSummary } from "@openstatus/importers";
@@ -59,17 +66,36 @@ export async function addLimitWarnings(
       summary.errors.push(
         `Component limit reached (${maxComponents}). Upgrade your plan to import components.`,
       );
-    } else if (componentsPhase.resources.length > remaining) {
-      // Worst-case warning: resource count includes items that will be
-      // skipped as duplicates (phase writers dedupe by name + pageId at
-      // insert time). Phrased as "up to N new" so the number is an
-      // upper bound on quota consumption, not a guaranteed rejection
-      // count. Exact new-vs-duplicate split requires a per-component
-      // existence check we skip at preview time to keep the dry-run
-      // fast.
-      summary.errors.push(
-        `Only ${remaining} new component${remaining === 1 ? "" : "s"} may be created due to plan limit (${maxComponents}); some of the ${componentsPhase.resources.length} in the import may already exist and be skipped.`,
-      );
+    } else {
+      // Count only resources that would actually be new — duplicates
+      // (matched by name + pageId at write time) don't consume quota.
+      let newCount = componentsPhase.resources.length;
+      if (config.pageId) {
+        const names = componentsPhase.resources
+          .map((r) => (r.data as { name?: string } | undefined)?.name)
+          .filter((n): n is string => !!n);
+        if (names.length > 0) {
+          const existing = await db
+            .select({ name: pageComponent.name })
+            .from(pageComponent)
+            .where(
+              and(
+                eq(pageComponent.pageId, config.pageId),
+                inArray(pageComponent.name, names),
+              ),
+            );
+          const existingNames = new Set(existing.map((r) => r.name));
+          newCount = componentsPhase.resources.filter((r) => {
+            const name = (r.data as { name?: string } | undefined)?.name;
+            return name && !existingNames.has(name);
+          }).length;
+        }
+      }
+      if (newCount > remaining) {
+        summary.errors.push(
+          `Only ${remaining} new component${remaining === 1 ? "" : "s"} may be created due to plan limit (${maxComponents}); ${newCount} of the ${componentsPhase.resources.length} in the import ${newCount === 1 ? "is" : "are"} new.`,
+        );
+      }
     }
   }
 
@@ -104,15 +130,35 @@ export async function addLimitWarnings(
       summary.errors.push(
         `Monitor limit reached (${maxMonitors}). Upgrade your plan to import monitors.`,
       );
-    } else if (monitorsPhase.resources.length > remaining) {
-      // Same worst-case framing as the components warning — phase
-      // writers dedupe by url + workspaceId at insert time, so the
-      // resource count includes items that will be skipped. The exact
-      // new-vs-existing split needs a per-monitor existence check we
-      // skip at preview time.
-      summary.errors.push(
-        `Only ${remaining} new monitor${remaining === 1 ? "" : "s"} may be created due to plan limit (${maxMonitors}); some of the ${monitorsPhase.resources.length} in the import may already exist and be skipped.`,
-      );
+    } else {
+      // Count only resources that would actually be new — duplicates
+      // (matched by url + workspaceId at write time) don't consume quota.
+      const urls = monitorsPhase.resources
+        .map((r) => (r.data as { url?: string } | undefined)?.url)
+        .filter((u): u is string => !!u);
+      let newCount = monitorsPhase.resources.length;
+      if (urls.length > 0) {
+        const existing = await db
+          .select({ url: monitor.url })
+          .from(monitor)
+          .where(
+            and(
+              eq(monitor.workspaceId, config.workspaceId),
+              isNull(monitor.deletedAt),
+              inArray(monitor.url, urls),
+            ),
+          );
+        const existingUrls = new Set(existing.map((r) => r.url));
+        newCount = monitorsPhase.resources.filter((r) => {
+          const url = (r.data as { url?: string } | undefined)?.url;
+          return url && !existingUrls.has(url);
+        }).length;
+      }
+      if (newCount > remaining) {
+        summary.errors.push(
+          `Only ${remaining} new monitor${remaining === 1 ? "" : "s"} may be created due to plan limit (${maxMonitors}); ${newCount} of the ${monitorsPhase.resources.length} in the import ${newCount === 1 ? "is" : "are"} new.`,
+        );
+      }
     }
   }
 

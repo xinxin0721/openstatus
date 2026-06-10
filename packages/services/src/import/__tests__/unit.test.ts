@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { db, eq } from "@openstatus/db";
-import { monitor, pageComponent } from "@openstatus/db/src/schema";
+import { monitor, page, pageComponent } from "@openstatus/db/src/schema";
 import { allPlans } from "@openstatus/db/src/schema/plan/config";
 import type { Limits } from "@openstatus/db/src/schema/plan/schema";
 import type { ImportSummary } from "@openstatus/importers";
@@ -155,6 +155,277 @@ describe("addLimitWarnings", () => {
         });
 
         expect(summary.errors).toEqual([]);
+      });
+    });
+
+    test("no warning when duplicates bring new component count under limit", async () => {
+      await withTestTransaction(async (tx) => {
+        // Set up: page + 2 existing components on it
+        const [insertedPage] = await tx
+          .insert(page)
+          .values({
+            workspaceId: 2,
+            title: "Test",
+            description: "Test",
+            slug: "test-dedup-comp",
+            customDomain: "",
+          })
+          .returning();
+        await tx.insert(pageComponent).values([
+          { workspaceId: 2, pageId: insertedPage.id, name: "A" },
+          { workspaceId: 2, pageId: insertedPage.id, name: "B" },
+        ]);
+
+        // Import 4 resources, but 2 are duplicates (A, B already exist)
+        // → only 2 new, remaining is 3 → no warning
+        const summary = makeSummary({
+          phases: [
+            {
+              phase: "components",
+              status: "completed",
+              resources: [
+                {
+                  sourceId: "1",
+                  name: "A",
+                  status: "created",
+                  data: { name: "A" },
+                },
+                {
+                  sourceId: "2",
+                  name: "B",
+                  status: "created",
+                  data: { name: "B" },
+                },
+                {
+                  sourceId: "3",
+                  name: "C",
+                  status: "created",
+                  data: { name: "C" },
+                },
+                {
+                  sourceId: "4",
+                  name: "D",
+                  status: "created",
+                  data: { name: "D" },
+                },
+              ],
+            },
+          ],
+        });
+
+        await addLimitWarnings(summary, {
+          limits: makeLimits({ "page-components": 5 }),
+          workspaceId: 2,
+          pageId: insertedPage.id,
+          db: tx,
+        });
+
+        expect(summary.errors).toEqual([]);
+      });
+    });
+
+    test("warns when new components (after dedup) still exceed limit", async () => {
+      await withTestTransaction(async (tx) => {
+        const [insertedPage] = await tx
+          .insert(page)
+          .values({
+            workspaceId: 2,
+            title: "Test",
+            description: "Test",
+            slug: "test-dedup-comp-exceed",
+            customDomain: "",
+          })
+          .returning();
+        await tx
+          .insert(pageComponent)
+          .values([{ workspaceId: 2, pageId: insertedPage.id, name: "A" }]);
+
+        // 3 resources, 1 duplicate (A), 2 new, but remaining is only 1
+        const summary = makeSummary({
+          phases: [
+            {
+              phase: "components",
+              status: "completed",
+              resources: [
+                {
+                  sourceId: "1",
+                  name: "A",
+                  status: "created",
+                  data: { name: "A" },
+                },
+                {
+                  sourceId: "2",
+                  name: "B",
+                  status: "created",
+                  data: { name: "B" },
+                },
+                {
+                  sourceId: "3",
+                  name: "C",
+                  status: "created",
+                  data: { name: "C" },
+                },
+              ],
+            },
+          ],
+        });
+
+        // existingCount = 1 (the A we inserted), remaining = 3 - 1 = 2
+        // Wait — workspace-wide count is 1, remaining = 3 - 1 = 2
+        // newCount = 2 (B and C are new) → 2 is NOT > 2 → no warning
+        // Let me use a tighter limit
+        await addLimitWarnings(summary, {
+          limits: makeLimits({ "page-components": 2 }),
+          workspaceId: 2,
+          pageId: insertedPage.id,
+          db: tx,
+        });
+
+        // existingCount = 1, remaining = 2 - 1 = 1, newCount = 2 → warning
+        expect(summary.errors.length).toBe(1);
+        expect(summary.errors[0]).toContain("1 new component");
+        expect(summary.errors[0]).toContain("2 of the 3");
+      });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Monitor limits
+  // -------------------------------------------------------------------------
+  describe("monitor limits", () => {
+    test("no warning when under limit", async () => {
+      await withTestTransaction(async (tx) => {
+        const summary = makeSummary({
+          phases: [
+            {
+              phase: "monitors",
+              status: "completed",
+              resources: [
+                {
+                  sourceId: "1",
+                  name: "M1",
+                  status: "created",
+                  data: { url: "https://new1.example.com" },
+                },
+              ],
+            },
+          ],
+        });
+
+        await addLimitWarnings(summary, {
+          limits: makeLimits({ monitors: 10 }),
+          workspaceId: 2,
+          db: tx,
+        });
+
+        expect(summary.errors).toEqual([]);
+      });
+    });
+
+    test("no warning when duplicates bring new monitor count under limit", async () => {
+      await withTestTransaction(async (tx) => {
+        // Set up: 2 existing monitors in workspace
+        await tx.insert(monitor).values([
+          { workspaceId: 2, url: "https://existing1.example.com", name: "E1" },
+          { workspaceId: 2, url: "https://existing2.example.com", name: "E2" },
+        ]);
+
+        // Import 4 monitors, 2 are duplicates → only 2 new
+        // remaining = 5 - 2 = 3, newCount = 2 → no warning
+        const summary = makeSummary({
+          phases: [
+            {
+              phase: "monitors",
+              status: "completed",
+              resources: [
+                {
+                  sourceId: "1",
+                  name: "E1",
+                  status: "created",
+                  data: { url: "https://existing1.example.com" },
+                },
+                {
+                  sourceId: "2",
+                  name: "E2",
+                  status: "created",
+                  data: { url: "https://existing2.example.com" },
+                },
+                {
+                  sourceId: "3",
+                  name: "N1",
+                  status: "created",
+                  data: { url: "https://new1.example.com" },
+                },
+                {
+                  sourceId: "4",
+                  name: "N2",
+                  status: "created",
+                  data: { url: "https://new2.example.com" },
+                },
+              ],
+            },
+          ],
+        });
+
+        await addLimitWarnings(summary, {
+          limits: makeLimits({ monitors: 5 }),
+          workspaceId: 2,
+          db: tx,
+        });
+
+        expect(summary.errors).toEqual([]);
+      });
+    });
+
+    test("warns when new monitors (after dedup) still exceed limit", async () => {
+      await withTestTransaction(async (tx) => {
+        await tx
+          .insert(monitor)
+          .values([
+            { workspaceId: 2, url: "https://dup.example.com", name: "D" },
+          ]);
+
+        // 3 monitors, 1 duplicate, 2 new, remaining = 3 - 1 = 2
+        // Actually remaining = 3 - 1 = 2, newCount = 2 → 2 NOT > 2 → no warning
+        // Need tighter limit: monitors: 2 → remaining = 2 - 1 = 1, newCount = 2 → warning
+        const summary = makeSummary({
+          phases: [
+            {
+              phase: "monitors",
+              status: "completed",
+              resources: [
+                {
+                  sourceId: "1",
+                  name: "D",
+                  status: "created",
+                  data: { url: "https://dup.example.com" },
+                },
+                {
+                  sourceId: "2",
+                  name: "N1",
+                  status: "created",
+                  data: { url: "https://n1.example.com" },
+                },
+                {
+                  sourceId: "3",
+                  name: "N2",
+                  status: "created",
+                  data: { url: "https://n2.example.com" },
+                },
+              ],
+            },
+          ],
+        });
+
+        await addLimitWarnings(summary, {
+          limits: makeLimits({ monitors: 2 }),
+          workspaceId: 2,
+          db: tx,
+        });
+
+        expect(summary.errors.length).toBe(1);
+        expect(summary.errors[0]).toContain("1 new monitor");
+        expect(summary.errors[0]).toContain("2 of the 3");
       });
     });
   });
