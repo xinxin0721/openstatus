@@ -32,8 +32,8 @@ export function SectionMagicLink() {
     // this only affects local development if not using chrome and subdomain
     const redirectTo =
       process.env.NODE_ENV === "development"
-        ? `http://${window.location.hostname}:${window.location.port}`
-        : `https://${window.location.hostname}`;
+        ? `http://${window.location.hostname}:${window.location.port}${window.location.pathname}${window.location.search}`
+        : `https://${window.location.hostname}${window.location.pathname}${window.location.search}`;
 
     const formData = new FormData();
     formData.append("redirectTo", redirectTo);

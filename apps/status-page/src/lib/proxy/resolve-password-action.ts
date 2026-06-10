@@ -1,5 +1,6 @@
 import type { Page } from "@openstatus/db/src/schema";
 import { buildExternalPath } from "./build-external-path";
+import { isOnGatePage } from "./is-on-gate-page";
 import type { Action, ComposeInput } from "./types";
 
 type Input = Pick<
@@ -24,10 +25,6 @@ type Input = Pick<
  *
  * Returns null if the page is not password-protected, or if the request is
  * already in the right state (authorised elsewhere, not on /login).
- *
- * Note on `endsWith("/login")`: deliberately loose — also matches
- * `/some-login`. Preserved from the original middleware; tighten to
- * last-segment equality in a follow-up if needed.
  */
 export function resolvePasswordAction({
   route,
@@ -45,7 +42,7 @@ export function resolvePasswordAction({
   // ?? rather than ||: an empty-string `?pw=` shouldn't silently fall through
   // to the cookie (the query param is "present, empty" — not absent).
   const password = queryPassword ?? cookiePassword;
-  const isOnLogin = pathname.endsWith("/login");
+  const isOnLogin = isOnGatePage(pathname, route, "login");
   const needsCustomDomainRedirect =
     !isSelfHosted && !!page.customDomain && host !== `${page.slug}.stpg.dev`;
 

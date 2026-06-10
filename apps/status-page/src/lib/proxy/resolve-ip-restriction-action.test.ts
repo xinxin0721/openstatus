@@ -116,4 +116,51 @@ describe("resolveIpRestrictionAction", () => {
       }),
     ).toBeNull();
   });
+
+  test("path ending in /some-restricted is NOT treated as /restricted (exact match)", () => {
+    const action = resolveIpRestrictionAction({
+      route: pathnameRoute,
+      page,
+      pathname: "/acme/en/some-restricted",
+      clientIp: "1.2.3.4",
+      origin: "http://localhost:3000",
+    });
+    expect(action?.reason).toBe("ip-restriction-gate-in");
+    expect(action?.url?.pathname).toBe("/acme/restricted");
+  });
+
+  test("allowed IP on /some-restricted is NOT gate-out (exact match)", () => {
+    expect(
+      resolveIpRestrictionAction({
+        route: pathnameRoute,
+        page,
+        pathname: "/acme/en/some-restricted",
+        clientIp: "10.0.0.5",
+        origin: "http://localhost:3000",
+      }),
+    ).toBeNull();
+  });
+
+  test("gate-in with locale-prefixed restricted path: /acme/en/restricted recognised as gate", () => {
+    expect(
+      resolveIpRestrictionAction({
+        route: pathnameRoute,
+        page,
+        pathname: "/acme/en/restricted",
+        clientIp: "1.2.3.4",
+        origin: "http://localhost:3000",
+      }),
+    ).toBeNull();
+  });
+
+  test("gate-out with locale-prefixed restricted path: /acme/en/restricted triggers gate-out", () => {
+    const action = resolveIpRestrictionAction({
+      route: pathnameRoute,
+      page,
+      pathname: "/acme/en/restricted",
+      clientIp: "10.0.0.5",
+      origin: "http://localhost:3000",
+    });
+    expect(action?.reason).toBe("ip-restriction-gate-out");
+  });
 });

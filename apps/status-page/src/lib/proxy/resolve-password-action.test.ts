@@ -18,6 +18,14 @@ const hostnameRoute: ResolvedRoute = {
   rewritePath: "/acme/en",
 };
 
+const customDomainRoute: ResolvedRoute = {
+  type: "hostname",
+  prefix: "status.acme.com",
+  locale: "en",
+  localeExplicit: true,
+  rewritePath: "/status.acme.com/en",
+};
+
 const passwordPage = {
   slug: "acme",
   customDomain: "",
@@ -84,9 +92,9 @@ describe("resolvePasswordAction", () => {
 
   test("gate-in custom-domain: redirects to https://{customDomain}/login", () => {
     const action = resolvePasswordAction({
-      route: hostnameRoute,
+      route: customDomainRoute,
       page: customDomainPage,
-      pathname: "/status.acme.com/en",
+      pathname: "/en",
       host: "status.acme.com",
       isSelfHosted: false,
       cookiePassword: undefined,
@@ -102,7 +110,7 @@ describe("resolvePasswordAction", () => {
 
   test("gate-in custom-domain: only leading customDomain segment is stripped", () => {
     const action = resolvePasswordAction({
-      route: hostnameRoute,
+      route: customDomainRoute,
       page: customDomainPage,
       pathname: "/status.acme.com/en/status.acme.com/nested",
       host: "status.acme.com",
@@ -182,9 +190,9 @@ describe("resolvePasswordAction", () => {
 
   test("gate-out custom-domain: redirects to https://{customDomain}/", () => {
     const action = resolvePasswordAction({
-      route: hostnameRoute,
+      route: customDomainRoute,
       page: customDomainPage,
-      pathname: "/status.acme.com/login",
+      pathname: "/login",
       host: "status.acme.com",
       isSelfHosted: false,
       cookiePassword: "secret",
@@ -198,9 +206,9 @@ describe("resolvePasswordAction", () => {
 
   test("gate-out custom-domain: honours redirectParam", () => {
     const action = resolvePasswordAction({
-      route: hostnameRoute,
+      route: customDomainRoute,
       page: customDomainPage,
-      pathname: "/status.acme.com/login",
+      pathname: "/login",
       host: "status.acme.com",
       isSelfHosted: false,
       cookiePassword: "secret",
@@ -299,5 +307,66 @@ describe("resolvePasswordAction", () => {
       origin: "http://localhost:3000",
     });
     expect(action).toBeNull();
+  });
+
+  test("path ending in /some-login is NOT treated as /login (exact match)", () => {
+    const action = resolvePasswordAction({
+      route: pathnameRoute,
+      page: passwordPage,
+      pathname: "/acme/en/some-login",
+      host: "localhost:3000",
+      isSelfHosted: false,
+      cookiePassword: undefined,
+      queryPassword: null,
+      redirectParam: null,
+      origin: "http://localhost:3000",
+    });
+    expect(action?.reason).toBe("password-gate-in");
+    expect(action?.url?.pathname).toBe("/acme/login");
+  });
+
+  test("correct password on /some-login is NOT gate-out (exact match)", () => {
+    const action = resolvePasswordAction({
+      route: pathnameRoute,
+      page: passwordPage,
+      pathname: "/acme/en/some-login",
+      host: "localhost:3000",
+      isSelfHosted: false,
+      cookiePassword: "secret",
+      queryPassword: null,
+      redirectParam: null,
+      origin: "http://localhost:3000",
+    });
+    expect(action).toBeNull();
+  });
+
+  test("gate-in with locale-prefixed login path: /acme/en/login recognised as gate", () => {
+    const action = resolvePasswordAction({
+      route: pathnameRoute,
+      page: passwordPage,
+      pathname: "/acme/en/login",
+      host: "localhost:3000",
+      isSelfHosted: false,
+      cookiePassword: undefined,
+      queryPassword: null,
+      redirectParam: null,
+      origin: "http://localhost:3000",
+    });
+    expect(action).toBeNull();
+  });
+
+  test("gate-out with locale-prefixed login path: /acme/en/login triggers gate-out", () => {
+    const action = resolvePasswordAction({
+      route: pathnameRoute,
+      page: passwordPage,
+      pathname: "/acme/en/login",
+      host: "localhost:3000",
+      isSelfHosted: false,
+      cookiePassword: "secret",
+      queryPassword: null,
+      redirectParam: null,
+      origin: "http://localhost:3000",
+    });
+    expect(action?.reason).toBe("password-gate-out");
   });
 });
