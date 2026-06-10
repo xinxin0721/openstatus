@@ -16,6 +16,7 @@ import {
   loadSeededWorkspace,
   makeApiKeyCtx,
   makeUserCtx,
+  readAuditLog,
   withTestTransaction,
 } from "../../../test/helpers";
 import type { ServiceContext } from "../../context";
@@ -412,6 +413,184 @@ describe("list / get", () => {
         input: { limit: 100, offset: 0, order: "desc" },
       });
       expect(freeItems.find((n) => n.id === row.id)).toBeUndefined();
+    });
+  });
+});
+
+const FP_RE = /^[0-9a-f]{16}$/;
+
+describe("audit snapshot sanitisation", () => {
+  test("create strips webhook URL from after snapshot, keeps provider/name", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const url = "https://discord.com/api/webhooks/1/secret-token";
+      const row = await createNotification({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-audit-sanitise`,
+          provider: "discord",
+          data: { discord: url },
+          monitors: [],
+        },
+      });
+
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "notification",
+        entityId: row.id,
+        db: tx,
+      });
+      const hit = rows.find((r) => r.action === "notification.create");
+      const after = hit?.after as Record<string, unknown>;
+      expect(after.provider).toBe("discord");
+      expect(after.name).toBe(`${TEST_PREFIX}-audit-sanitise`);
+
+      const data = JSON.parse(after.data as string);
+      expect(data.discord).not.toBe(url);
+      expect(data.discord).toMatch(FP_RE);
+    });
+  });
+
+  test("update sanitises both before and after snapshots", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const urlA = "https://hooks.slack.com/services/T/B/old-secret";
+      const urlB = "https://hooks.slack.com/services/T/B/new-secret";
+
+      const row = await createNotification({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-audit-upd`,
+          provider: "slack",
+          data: { slack: urlA },
+          monitors: [],
+        },
+      });
+
+      await updateNotification({
+        ctx,
+        input: {
+          id: row.id,
+          name: `${TEST_PREFIX}-audit-upd-2`,
+          data: { slack: urlB },
+          monitors: [],
+        },
+      });
+
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "notification",
+        entityId: row.id,
+        db: tx,
+      });
+      const hit = rows.find((r) => r.action === "notification.update");
+      const before = hit?.before as Record<string, unknown>;
+      const after = hit?.after as Record<string, unknown>;
+
+      const bData = JSON.parse(before.data as string);
+      const aData = JSON.parse(after.data as string);
+      expect(bData.slack).toMatch(FP_RE);
+      expect(aData.slack).toMatch(FP_RE);
+      expect(bData.slack).not.toBe(urlA);
+      expect(aData.slack).not.toBe(urlB);
+      // different URLs produce different fingerprints
+      expect(bData.slack).not.toBe(aData.slack);
+    });
+  });
+
+  test("delete sanitises the before snapshot", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const phone = "+15551234567";
+      const row = await createNotification({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-audit-del`,
+          provider: "sms",
+          data: { sms: phone },
+          monitors: [],
+        },
+      });
+
+      await deleteNotification({ ctx, input: { id: row.id } });
+
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "notification",
+        entityId: row.id,
+        db: tx,
+      });
+      const hit = rows.find((r) => r.action === "notification.delete");
+      const before = hit?.before as Record<string, unknown>;
+      const data = JSON.parse(before.data as string);
+      expect(data.sms).toMatch(FP_RE);
+      expect(data.sms).not.toBe(phone);
+    });
+  });
+
+  test("webhook: endpoint and header values sanitised, header keys preserved", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createNotification({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-audit-webhook`,
+          provider: "webhook",
+          data: {
+            webhook: {
+              endpoint: "https://example.com/hook",
+              headers: [{ key: "Authorization", value: "Bearer s3cret" }],
+            },
+          },
+          monitors: [],
+        },
+      });
+
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "notification",
+        entityId: row.id,
+        db: tx,
+      });
+      const hit = rows.find((r) => r.action === "notification.create");
+      const after = hit?.after as Record<string, unknown>;
+      const data = JSON.parse(after.data as string);
+
+      expect(data.webhook.endpoint).toMatch(FP_RE);
+      expect(data.webhook.endpoint).not.toBe("https://example.com/hook");
+      expect(data.webhook.headers).toHaveLength(1);
+      expect(data.webhook.headers[0].key).toBe("Authorization");
+      expect(data.webhook.headers[0].value).toMatch(FP_RE);
+      expect(data.webhook.headers[0].value).not.toBe("Bearer s3cret");
+    });
+  });
+
+  test("opsgenie: apiKey sanitised, region preserved", async () => {
+    await withTestTransaction(async (tx) => {
+      const ctx = { ...teamCtx, db: tx };
+      const row = await createNotification({
+        ctx,
+        input: {
+          name: `${TEST_PREFIX}-audit-opsgenie`,
+          provider: "opsgenie",
+          data: { opsgenie: { apiKey: "super-secret-key", region: "eu" } },
+          monitors: [],
+        },
+      });
+
+      const rows = await readAuditLog({
+        workspaceId: teamCtx.workspace.id,
+        entityType: "notification",
+        entityId: row.id,
+        db: tx,
+      });
+      const hit = rows.find((r) => r.action === "notification.create");
+      const after = hit?.after as Record<string, unknown>;
+      const data = JSON.parse(after.data as string);
+
+      expect(data.opsgenie.apiKey).toMatch(FP_RE);
+      expect(data.opsgenie.apiKey).not.toBe("super-secret-key");
+      expect(data.opsgenie.region).toBe("eu");
     });
   });
 });

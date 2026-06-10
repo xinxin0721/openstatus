@@ -16,6 +16,7 @@ import {
   validateNotificationData,
 } from "./internal";
 import { UpdateNotificationInput } from "./schemas";
+import { snapshotNotification } from "./snapshot";
 
 export async function updateNotification(args: {
   ctx: ServiceContext;
@@ -72,8 +73,8 @@ export async function updateNotification(args: {
       action: "notification.update",
       entityType: "notification",
       entityId: existing.id,
-      before: existing,
-      after: updated,
+      before: await snapshotNotification(existing),
+      after: await snapshotNotification(updated),
     });
 
     return selectNotificationSchema.parse(updated);

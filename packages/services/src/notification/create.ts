@@ -16,6 +16,7 @@ import {
   validateNotificationData,
 } from "./internal";
 import { CreateNotificationInput } from "./schemas";
+import { snapshotNotification } from "./snapshot";
 
 export async function createNotification(args: {
   ctx: ServiceContext;
@@ -77,7 +78,7 @@ export async function createNotification(args: {
       action: "notification.create",
       entityType: "notification",
       entityId: row.id,
-      after: row,
+      after: await snapshotNotification(row),
     });
 
     return selectNotificationSchema.parse(row);

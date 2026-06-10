@@ -6,6 +6,7 @@ import { requireScope } from "../auth";
 import { type ServiceContext, withTransaction } from "../context";
 import { getNotificationInWorkspace } from "./internal";
 import { DeleteNotificationInput } from "./schemas";
+import { snapshotNotification } from "./snapshot";
 
 /**
  * Hard-delete a notification row. Cascade clears
@@ -32,7 +33,7 @@ export async function deleteNotification(args: {
       action: "notification.delete",
       entityType: "notification",
       entityId: existing.id,
-      before: existing,
+      before: await snapshotNotification(existing),
     });
   });
 }
